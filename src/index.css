@@ -1,0 +1,139 @@
+@import "tailwindcss";
+
+:root {
+  --emerald-deep: #095234;
+  --emerald-header: #0d6241;
+  --emerald-primary: #17904b;
+  --emerald-hover: #12783e;
+  --emerald-soft: #e6f4ec;
+  --emerald-tint: #dff0e6;
+  --navy-text: #0c2b3c;
+  --slate-muted: #4b6472;
+  --canvas-bg: #eef5f6;
+  --canvas-soft: #f5fafb;
+  --surface-white: #ffffff;
+  --border-subtle: #dbe7e8;
+  --pastel-blue: #dcebfc;
+  --pastel-blue-btn: #c4dff8;
+  --pastel-green: #e6f4e9;
+  --pastel-green-btn: #cde9d3;
+  --pastel-purple: #eee7f8;
+  --pastel-purple-btn: #ddd2f0;
+  --pastel-aqua: #dbf2f1;
+  --pastel-aqua-btn: #c2e7e5;
+  --font-sans: "Cairo", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--canvas-bg);
+    color: var(--navy-text);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: linear-gradient(180deg, #f3f9fa 0%, #ebf3f5 52%, #f1f7f7 100%);
+    overflow-x: hidden;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid #17904b;
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.surface-card {
+  background-color: #ffffff;
+  border: 1px solid #dce8e7;
+  box-shadow: 0 4px 20px -6px rgba(9, 64, 43, 0.06), 0 1px 3px rgba(9, 64, 43, 0.03);
+}
+
+.surface-panel {
+  background-color: #f8fcfd;
+  border: 1px solid #dce8e8;
+}
+
+.text-balance {
+  text-wrap: balance;
+}
+
+@keyframes gentleFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-gentle-in {
+  animation: gentleFadeIn 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes breathCycle {
+  0%, 100% {
+    transform: scale(0.84);
+    opacity: 0.72;
+  }
+  38% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+  60% {
+    transform: scale(1.08);
+    opacity: 0.96;
+  }
+}
+
+.animate-breath {
+  animation: breathCycle 12s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-gentle-in,
+  .animate-breath {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Calm thin scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #c4d7d6;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #9cb9b7;
+}
