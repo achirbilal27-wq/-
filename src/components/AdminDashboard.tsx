@@ -762,6 +762,49 @@ useEffect(() => {
                 </div>
               )}
 
+              {tab === "history" && (
+                <div className="rounded-2xl border border-[#dbe8e9] bg-white p-4 sm:p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="font-extrabold text-[#0c2b3c]">{isArabic ? "الإصدارات المنشورة" : "Published versions"}</h3>
+                      <p className="text-xs text-[#607782]">{isArabic ? "كل عملية نشر تحفظ لقطة غير قابلة للتعديل. الاستعادة تعيدها إلى المسودة فقط ولا تنشرها تلقائياً." : "Each publish stores an immutable snapshot. Restore places it in the draft; it does not publish automatically."}</p>
+                    </div>
+                    <button type="button" disabled={!onLoadVersions || historyLoading} onClick={async () => {
+                      setHistoryLoading(true); setHistoryError("");
+                      try { setVersions(await onLoadVersions!()); }
+                      catch (error) { setHistoryError(error instanceof Error ? error.message : "تعذر تحميل سجل الإصدارات."); }
+                      finally { setHistoryLoading(false); }
+                    }} className="rounded-xl bg-[#0d6241] px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50">
+                      {historyLoading ? (isArabic ? "جارٍ التحميل..." : "Loading...") : (isArabic ? "تحديث السجل" : "Refresh history")}
+                    </button>
+                  </div>
+                  {historyError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-xs text-red-700">{historyError}</p>}
+                  {versions.length === 0 && <p className="rounded-xl bg-[#f7fbfc] p-4 text-xs text-[#78909a]">{isArabic ? "لا توجد إصدارات محفوظة بعد، أو لم يتم تحميل السجل." : "No saved versions yet, or the history has not been loaded."}</p>}
+                  <div className="space-y-2">
+                    {versions.map((version) => (
+                      <div key={version.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-[#e0ebec] p-3">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-extrabold text-[#0c2b3c]">{isArabic ? "الإصدار" : "Revision"} #{version.revision}</p>
+                          <p className="text-[11px] text-[#78909a]" dir="ltr">{version.createdAt ? new Date(version.createdAt).toLocaleString(language) : version.id}</p>
+                        </div>
+                        <button type="button" disabled={!onRestoreVersion || historyLoading} onClick={async () => {
+                          if (!window.confirm(isArabic ? "استعادة هذا الإصدار إلى المسودة الحالية؟ لن يتم نشره تلقائياً." : "Restore this version to the current draft? It will not be published automatically.")) return;
+                          setHistoryLoading(true); setHistoryError("");
+                          try {
+                            const ok = await onRestoreVersion!(version.id);
+                            if (!ok) throw new Error("تعذرت استعادة الإصدار.");
+                            setMessage(isArabic ? "تمت استعادة الإصدار إلى المسودة. راجع المعاينة ثم انشر عند الجاهزية." : "Version restored to draft. Review it before publishing.");
+                            setVersions(await onLoadVersions!());
+                          } catch (error) { setHistoryError(error instanceof Error ? error.message : "تعذرت استعادة الإصدار."); }
+                          finally { setHistoryLoading(false); }
+                        }} className="rounded-xl bg-[#e6f4ec] px-3 py-2 text-xs font-bold text-[#0d6241] disabled:opacity-50">
+                          {isArabic ? "استعادة كمسودة" : "Restore as draft"}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
               {tab === "backup" && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="rounded-2xl bg-white border border-[#dbe8e9] p-5 space-y-3">
