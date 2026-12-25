@@ -1,0 +1,63 @@
+name: Deploy Recovery DZ API to Cloud Run
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "server.ts"
+      - "src/lib/serverValidation.ts"
+      - "package.json"
+      - "bun.lock"
+      - "Dockerfile"
+      - ".github/workflows/deploy-cloud-run.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: recovery-dz-cloud-run
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: Build and deploy API
+    runs-on: ubuntu-latest
+    environment: firebase-production
+    env:
+      GCP_PROJECT_ID: gen-lang-client-0599184832
+      GCP_REGION: europe-west1
+      CLOUD_RUN_SERVICE: recovery-dz-api
+      FIREBASE_DATABASE_ID: ai-studio-recoverydz-cd128ad0-41df-4647-804a-035aeeabbb64
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud with Workload Identity Federation
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+
+      - name: Set up Google Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ env.GCP_PROJECT_ID }}
+
+      - name: Deploy API to Cloud Run
+        run: |
+          gcloud run deploy "${CLOUD_RUN_SERVICE}" \
+            --source . \
+            --project "${GCP_PROJECT_ID}" \
+            --region "${GCP_REGION}" \
+            --platform managed \
+            --allow-unauthenticated \
+            --port 8080 \
+            --memory 512Mi \
+            --cpu 1 \
+            --min 0 \
+            --max 3 \
+            --timeout 60s \
+            --set-env-vars "NODE_ENV=production,PORT=8080,FIREBASE_PROJECT_ID=${GCP_PROJECT_ID},FIREBASE_DATABASE_ID=${FIREBASE_DATABASE_ID},ALLOWED_ORIGINS=https://achirbil27-wq.github.io,http://localhost:3000"
