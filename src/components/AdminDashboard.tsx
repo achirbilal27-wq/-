@@ -2,7 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Download, Eye, FileJson, Move, Palette, RotateCcw, Save, Settings2, Type, Upload, X } from "lucide-react";
 import { FAQItem, Language, NewsArticle, RecoveryProgram, ServiceItem, TreatmentCenter } from "../types";
 import { AdminControlStudio } from "./AdminControlStudio";
+import { DEFAULT_ADMIN_SITE_CONFIG } from "./AdminControlStudio";
 import type { AdminInterfaceCopy, AdminMediaAsset, AdminSiteConfig } from "./AdminControlStudio";
+import { UI_COPY } from "../data/platformData";
+import type { RecoveryCmsVersion } from "../lib/firebaseRest";
 
 function ImageIconFallback() { return <Upload className="h-4 w-4" />; }
 
@@ -227,6 +230,8 @@ export function AdminDashboard({
   onInterfaceCopyChange,
   mediaAssets,
   onMediaAssetsChange,
+  onLoadVersions,
+  onRestoreVersion,
   cmsStatus = "loading",
   cmsStatusMessage = "",
   onPublish,
@@ -248,12 +253,14 @@ export function AdminDashboard({
   onInterfaceCopyChange: (value: AdminInterfaceCopy) => void;
   mediaAssets: AdminMediaAsset[];
   onMediaAssetsChange: (value: AdminMediaAsset[]) => void;
+  onLoadVersions?: () => Promise<RecoveryCmsVersion[]>;
+  onRestoreVersion?: (versionId: string) => Promise<boolean>;
   cmsStatus?: "loading" | "saving" | "saved" | "published" | "error";
   cmsStatusMessage?: string;
   onPublish?: () => Promise<boolean>;
   onManageAppointments?: () => void;
 }) {
-  const [tab, setTab] = useState<"overview" | "settings" | "interface" | "media" | "visual" | "content" | "backup">("overview");
+  const [tab, setTab] = useState<"overview" | "settings" | "interface" | "media" | "visual" | "content" | "history" | "backup">("overview");
   const [mode, setMode] = useState<"browse" | "select" | "drag">("browse");
   const patches = visualPatches;
   const setPatches = onVisualPatchesChange;
@@ -272,6 +279,9 @@ export function AdminDashboard({
   
   const [message, setMessage] = useState("");
   const [showPatchList, setShowPatchList] = useState(false);
+  const [versions, setVersions] = useState<RecoveryCmsVersion[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState("");
   const importRef = useRef<HTMLInputElement>(null);
   const dragRef = useRef<{ element: HTMLElement; key: string; startX: number; startY: number; baseX: number; baseY: number; pointerId: number; original: NonNullable<VisualPatch["original"]> } | null>(null);
 
@@ -591,7 +601,11 @@ useEffect(() => {
   const restoreContent = () => {
     if (!window.confirm(isArabic ? "استعادة مجموعات المحتوى إلى بيانات Recovery DZ الأصلية؟" : "Restore Recovery DZ content collections to repository defaults?")) return;
     onContentChange(defaults);
-    setMessage(isArabic ? "تمت استعادة مجموعات المحتوى الافتراضية." : "Content collections restored.");
+    onSiteConfigChange(structuredClone(DEFAULT_ADMIN_SITE_CONFIG));
+    onInterfaceCopyChange(structuredClone(UI_COPY));
+    onMediaAssetsChange([]);
+    setPatches({});
+    setMessage(isArabic ? "تمت استعادة محتويات وإعدادات Recovery DZ الأصلية." : "Recovery DZ content and site settings restored to repository defaults.");
   };
 
   const changeTab = (next: typeof tab) => {
@@ -607,6 +621,7 @@ useEffect(() => {
     { id: "interface" as const, label: isArabic ? "نصوص الواجهة" : "Interface text", icon: <Type className="h-4 w-4" /> },
     { id: "media" as const, label: isArabic ? "مكتبة الوسائط" : "Media library", icon: <ImageIconFallback /> },
     { id: "visual" as const, label: isArabic ? "التعديل البصري" : "Visual editor", icon: <Eye className="h-4 w-4" /> },
+    { id: "history" as const, label: isArabic ? "سجل الإصدارات" : "Version history", icon: <RotateCcw className="h-4 w-4" /> },
     { id: "content" as const, label: isArabic ? "إدارة المحتوى" : "Content", icon: <Type className="h-4 w-4" /> },
     { id: "backup" as const, label: isArabic ? "النسخ الاحتياطي" : "Backup", icon: <FileJson className="h-4 w-4" /> },
   ];
