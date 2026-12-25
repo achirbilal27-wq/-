@@ -12,12 +12,16 @@ import {
 } from "./src/lib/serverValidation";
 
 const PORT = Number(process.env.PORT || 8080);
-const FIREBASE_API_KEY = process.env.FIREBASE_API_KEY || process.env.VITE_FIREBASE_API_KEY || "";
-const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID || "";
+// These are public Firebase web configuration values from App-of-rokaya.
+// The Gemini key remains server-only and is never exposed to the browser.
+const FIREBASE_API_KEY = process.env.FIREBASE_API_KEY || process.env.VITE_FIREBASE_API_KEY ||
+  "AIzaSyCw2IwWtxjsz9H_ORJmmjJViM5cPvFQCu8";
+const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID ||
+  "gen-lang-client-0599184832";
 const FIREBASE_DATABASE_ID =
   process.env.FIREBASE_DATABASE_ID ||
   process.env.VITE_FIREBASE_DATABASE_ID ||
-  "(default)";
+  "ai-studio-recoverydz-cd128ad0-41df-4647-804a-035aeeabbb64";
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
 const HAS_GEMINI_KEY = Boolean(GEMINI_API_KEY) &&
   !GEMINI_API_KEY.startsWith("YOUR_") &&
