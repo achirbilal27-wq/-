@@ -1,6 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Download, Eye, FileJson, Move, Palette, RotateCcw, Save, Settings2, Type, Upload, X } from "lucide-react";
 import { FAQItem, Language, NewsArticle, RecoveryProgram, ServiceItem, TreatmentCenter } from "../types";
+import { AdminControlStudio } from "./AdminControlStudio";
+import type { AdminInterfaceCopy, AdminMediaAsset, AdminSiteConfig } from "./AdminControlStudio";
+
+function ImageIconFallback() { return <Upload className="h-4 w-4" />; }
 
 export interface AdminContent {
   programs: RecoveryProgram[];
@@ -217,6 +221,12 @@ export function AdminDashboard({
   onContentChange,
   visualPatches,
   onVisualPatchesChange,
+  siteConfig,
+  onSiteConfigChange,
+  interfaceCopy,
+  onInterfaceCopyChange,
+  mediaAssets,
+  onMediaAssetsChange,
   cmsStatus = "loading",
   cmsStatusMessage = "",
   onPublish,
@@ -232,12 +242,18 @@ export function AdminDashboard({
   onContentChange: (next: AdminContent) => void;
   visualPatches: PatchMap;
   onVisualPatchesChange: React.Dispatch<React.SetStateAction<PatchMap>>;
+  siteConfig: AdminSiteConfig;
+  onSiteConfigChange: (value: AdminSiteConfig) => void;
+  interfaceCopy: AdminInterfaceCopy;
+  onInterfaceCopyChange: (value: AdminInterfaceCopy) => void;
+  mediaAssets: AdminMediaAsset[];
+  onMediaAssetsChange: (value: AdminMediaAsset[]) => void;
   cmsStatus?: "loading" | "saving" | "saved" | "published" | "error";
   cmsStatusMessage?: string;
   onPublish?: () => Promise<boolean>;
   onManageAppointments?: () => void;
 }) {
-  const [tab, setTab] = useState<"overview" | "visual" | "content" | "backup">("overview");
+  const [tab, setTab] = useState<"overview" | "settings" | "interface" | "media" | "visual" | "content" | "backup">("overview");
   const [mode, setMode] = useState<"browse" | "select" | "drag">("browse");
   const patches = visualPatches;
   const setPatches = onVisualPatchesChange;
@@ -504,22 +520,36 @@ useEffect(() => {
   const exportBackup = () => {
     downloadJson("recovery-dz-admin-backup.json", {
       format: "recovery-dz-admin-backup",
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       content,
       visualPatches: patches,
+      siteConfig,
+      interfaceCopy,
+      mediaAssets,
     });
   };
 
   const importBackup = async (file: File) => {
     try {
       const parsed = JSON.parse(await file.text());
-      if (parsed?.format !== "recovery-dz-admin-backup" || parsed?.version !== 1) {
+      if (parsed?.format !== "recovery-dz-admin-backup" || ![1, 2].includes(parsed?.version)) {
         throw new Error("ملف النسخة الاحتياطية غير متوافق.");
       }
       if (!isValidAdminContent(parsed.content)) throw new Error("بيانات المحتوى غير مكتملة أو غير متوافقة مع Recovery DZ.");
       if (!isSafePatchMap(parsed.visualPatches)) {
         throw new Error("بيانات تنسيق العناصر غير صالحة.");
+      }
+      if (parsed.version === 2) {
+        const studio = await import("./AdminControlStudio");
+        if (!studio.isValidAdminSiteConfig(parsed.siteConfig)
+          || !studio.isValidAdminInterfaceCopy(parsed.interfaceCopy)
+          || !studio.isValidAdminMediaAssets(parsed.mediaAssets)) {
+          throw new Error("إعدادات الهوية أو نصوص الواجهة أو مكتبة الوسائط غير صالحة.");
+        }
+        onSiteConfigChange(parsed.siteConfig);
+        onInterfaceCopyChange(parsed.interfaceCopy);
+        onMediaAssetsChange(parsed.mediaAssets);
       }
       onContentChange(parsed.content);
       setPatches(parsed.visualPatches as PatchMap);
@@ -573,6 +603,9 @@ useEffect(() => {
 
   const tabs = [
     { id: "overview" as const, label: isArabic ? "الرئيسية" : "Overview", icon: <Settings2 className="h-4 w-4" /> },
+    { id: "settings" as const, label: isArabic ? "الإعدادات والتصميم" : "Settings & design", icon: <Settings2 className="h-4 w-4" /> },
+    { id: "interface" as const, label: isArabic ? "نصوص الواجهة" : "Interface text", icon: <Type className="h-4 w-4" /> },
+    { id: "media" as const, label: isArabic ? "مكتبة الوسائط" : "Media library", icon: <ImageIconFallback /> },
     { id: "visual" as const, label: isArabic ? "التعديل البصري" : "Visual editor", icon: <Eye className="h-4 w-4" /> },
     { id: "content" as const, label: isArabic ? "إدارة المحتوى" : "Content", icon: <Type className="h-4 w-4" /> },
     { id: "backup" as const, label: isArabic ? "النسخ الاحتياطي" : "Backup", icon: <FileJson className="h-4 w-4" /> },
@@ -663,6 +696,10 @@ useEffect(() => {
                   </div>
                 </>
               )}
+
+              {tab === "settings" && <AdminControlStudio view="settings" language={language} siteConfig={siteConfig} onSiteConfigChange={onSiteConfigChange} interfaceCopy={interfaceCopy} onInterfaceCopyChange={onInterfaceCopyChange} mediaAssets={mediaAssets} onMediaAssetsChange={onMediaAssetsChange} />}
+              {tab === "interface" && <AdminControlStudio view="interface" language={language} siteConfig={siteConfig} onSiteConfigChange={onSiteConfigChange} interfaceCopy={interfaceCopy} onInterfaceCopyChange={onInterfaceCopyChange} mediaAssets={mediaAssets} onMediaAssetsChange={onMediaAssetsChange} />}
+              {tab === "media" && <AdminControlStudio view="media" language={language} siteConfig={siteConfig} onSiteConfigChange={onSiteConfigChange} interfaceCopy={interfaceCopy} onInterfaceCopyChange={onInterfaceCopyChange} mediaAssets={mediaAssets} onMediaAssetsChange={onMediaAssetsChange} />}
 
               {tab === "visual" && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
