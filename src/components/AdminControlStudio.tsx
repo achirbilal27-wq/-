@@ -54,6 +54,12 @@ function isSafeMediaSource(source: string): boolean {
     || source.startsWith("data:image/webp;base64,");
 }
 
+function isSafeSiteImageSource(source: string): boolean {
+  if (isSafeMediaSource(source)) return true;
+  const base = import.meta.env.BASE_URL || "/";
+  return source.startsWith(base + "src/assets/images/") && !source.includes("..");
+}
+
 function isLocalized(value: unknown): value is LocalizedText {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value)
     && typeof (value as LocalizedText).ar === "string"
@@ -78,7 +84,7 @@ export function isValidAdminSiteConfig(value: unknown): value is AdminSiteConfig
     && typeof item.shortCode === "string" && item.shortCode.length <= 16
     && isLocalized(item.tagline)
     && typeof item.heroImage === "string" && item.heroImage.length <= 280000
-    && (item.heroImage === "" || isSafeMediaSource(item.heroImage))
+    && (item.heroImage === "" || isSafeSiteImageSource(item.heroImage))
     && Boolean(item.theme) && hex(item.theme.ink) && hex(item.theme.muted)
     && hex(item.theme.subtle) && hex(item.theme.gold) && hex(item.theme.onDark) && hex(item.theme.primary)
     && Array.isArray(item.homeSections) && item.homeSections.length <= 20
