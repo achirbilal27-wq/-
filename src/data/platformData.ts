@@ -9,9 +9,11 @@ import {
   Language,
 } from "../types";
 
-export const HERO_BANNER_IMAGE = "/src/assets/images/recovery_hero_banner_1797794148307.jpg";
-export const AWARENESS_RIBBON_IMAGE = "/src/assets/images/awareness_ribbon_hands_1797794148874.jpg";
-export const USER_AVATAR_IMAGE = "/src/assets/images/avatar_rokia_portrait_1797794147784.jpg";
+const APP_ASSET_BASE = `${import.meta.env.BASE_URL}src/assets/images/`;
+
+export const HERO_BANNER_IMAGE = `${APP_ASSET_BASE}recovery_hero_banner_1797794148307.jpg`;
+export const AWARENESS_RIBBON_IMAGE = `${APP_ASSET_BASE}awareness_ribbon_hands_1797794148874.jpg`;
+export const USER_AVATAR_IMAGE = `${APP_ASSET_BASE}avatar_rokia_portrait_1797794147784.jpg`;
 
 export function t(obj: LocalizedText, lang: Language): string {
   return obj[lang] || obj.ar;

@@ -1,7 +1,7 @@
 const runtimeEnv = import.meta.env;
 
 const FIREBASE_API_KEY =
-  runtimeEnv.VITE_FIREBASE_API_KEY || "AIzaSyCw2IwVtxjsz9H_ORJmmjJViM5cPvFQCu8";
+  runtimeEnv.VITE_FIREBASE_API_KEY || "AIzaSyCw2IwWtxjsz9H_ORJmmjJViM5cPvFQCu8";
 const FIREBASE_PROJECT_ID =
   runtimeEnv.VITE_FIREBASE_PROJECT_ID || "gen-lang-client-0599184832";
 const FIREBASE_DATABASE_ID =
