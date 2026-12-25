@@ -68,7 +68,7 @@ import {
   SupportView,
 } from "./components/SecondaryViews";
 import { EditableSvgStudio } from "./components/EditableSvgStudio";
-import { AdminDashboard, isValidAdminContent } from "./components/AdminDashboard";
+import { AdminDashboard, isValidAdminCollection } from "./components/AdminDashboard";
 import type { AdminContent } from "./components/AdminDashboard";
 
 const STORAGE_KEY_MODULES = "recovery_dz_completed_modules_v1";
@@ -88,7 +88,17 @@ function loadAdminContent(): AdminContent {
     const raw = localStorage.getItem(STORAGE_KEY_ADMIN_CONTENT);
     if (!raw) return defaults;
     const parsed: unknown = JSON.parse(raw);
-    return isValidAdminContent(parsed) ? parsed : defaults;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return defaults;
+    const stored = parsed as Partial<AdminContent>;
+    const readCollection = <K extends keyof AdminContent>(key: K): AdminContent[K] =>
+      isValidAdminCollection(key, stored[key]) ? stored[key] as AdminContent[K] : defaults[key];
+    return {
+      programs: readCollection("programs"),
+      centers: readCollection("centers"),
+      services: readCollection("services"),
+      news: readCollection("news"),
+      faqs: readCollection("faqs"),
+    };
   } catch {
     return defaults;
   }
