@@ -11,7 +11,7 @@ The API verifies every Firebase ID token with Firebase Identity Toolkit (`accoun
 
 Copy `.env.example` to `.env` for local development. Configure these server-side values in the API hosting environment:
 
-- `FIREBASE_API_KEY`: Firebase Web API key for the same project as the client.
+- `FIREBASE_API_KEY`: Firebase Web API key for the same project as the client. The public project config is already supplied as a safe default; override only when switching projects. This is not a service-account secret.
 - `FIREBASE_PROJECT_ID`: Firebase project ID.
 - `FIREBASE_DATABASE_ID`: exact Firestore database ID used by the client.
 - `ALLOWED_ORIGINS`: comma-separated origins, for example `https://achirbil27-wq.github.io,http://localhost:3000`.
@@ -84,4 +84,4 @@ bun run lint
 bun run build
 ```
 
-The automated unit tests cover booking consent/input validation, allowed appointment state transitions, and CMS content validation. End-to-end Firebase permission checks still require the configured Firebase project and Emulator/preview credentials.
+The automated unit tests cover booking consent/input validation, allowed appointment state transitions, and CMS content validation. CI also builds the Docker image and starts it for a health-endpoint smoke test. End-to-end Firebase permission checks and a production sign-in/role smoke test still require access to the configured Firebase project and deployment credentials.
