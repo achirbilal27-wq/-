@@ -1,23 +1,27 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { AlertCircle, CheckCircle2, KeyRound, Leaf, LoaderCircle, Mail, UserRound } from "lucide-react";
+import { AlertCircle, Check, CheckCircle2, Copy, ExternalLink, KeyRound, Leaf, LoaderCircle, Mail, UserRound } from "lucide-react";
 import {
+  FIREBASE_PROJECT_ID,
   FirebaseServiceError,
   registerWithEmail,
   sendPasswordReset,
   signInWithEmail,
+  signInWithGoogle,
 } from "../lib/firebaseRest";
 import type { AuthSession } from "../lib/firebaseRest";
 
 type AuthMode = "signin" | "signup";
 
-function authErrorMessage(error: unknown): string {
-  const code =
-    error instanceof FirebaseServiceError
-      ? error.code
-      : error instanceof Error
-      ? error.message
-      : "UNKNOWN_ERROR";
+function extractAuthErrorCode(error: unknown): string {
+  return error instanceof FirebaseServiceError
+    ? error.code
+    : error instanceof Error
+    ? error.message
+    : "UNKNOWN_ERROR";
+}
+
+function authErrorMessage(code: string): string {
 
   const messages: Record<string, string> = {
     EMAIL_EXISTS: "هذا البريد الإلكتروني مسجل من قبل. سجّل الدخول بدل إنشاء حساب جديد.",
@@ -36,9 +40,41 @@ function authErrorMessage(error: unknown): string {
     PERMISSION_DENIED: "تم تسجيل الدخول، لكن قواعد Firestore لا تسمح بإنشاء ملف الحساب.",
     SESSION_STORAGE_UNAVAILABLE: "تعذر حفظ جلسة الدخول في هذا المتصفح.",
     NETWORK_ERROR: "تعذر الاتصال بالخدمة. تحقق من الإنترنت ثم أعد المحاولة.",
+    "auth/popup-closed-by-user": "تم إغلاق نافذة تسجيل الدخول بحساب Google قبل إكمال العملية.",
+    "auth/cancelled-popup-request": "تم إلغاء طلب تسجيل الدخول السابق. حاول مجدداً.",
+    "auth/popup-blocked": "حظر المتصفح نافذة تسجيل الدخول. اسمح بالنوافذ المنبثقة ثم أعد المحاولة.",
+    "auth/unauthorized-domain": "هذا النطاق غير مضاف بعد ضمن النطاقات المصرّح بها في إعدادات المصادقة.",
+    "auth/operation-not-allowed": "تسجيل الدخول بحساب Google غير مفعّل بعد في إعدادات المصادقة.",
+    "auth/account-exists-with-different-credential": "يوجد حساب مسجل بهذا البريد الإلكتروني بطريقة دخول أخرى. استخدم البريد وكلمة المرور.",
+    "auth/network-request-failed": "تعذر الاتصال بخدمة Google. تحقق من الإنترنت ثم أعد المحاولة.",
+    "auth/user-disabled": "هذا الحساب غير متاح حالياً.",
+    GOOGLE_SIGN_IN_FAILED: "تعذر إكمال تسجيل الدخول بحساب Google. تحقق من إعدادات Firebase ثم أعد المحاولة.",
   };
 
   return messages[code] || "تعذر إكمال العملية. تحقق من البيانات وإعدادات Firebase ثم أعد المحاولة.";
+}
+
+function GoogleMark() {
+  return (
+    <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+      />
+    </svg>
+  );
 }
 
 export function AuthGate({
@@ -53,14 +89,50 @@ export function AuthGate({
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [errorCode, setErrorCode] = useState("");
   const [notice, setNotice] = useState("");
+  const [copiedDomain, setCopiedDomain] = useState(false);
 
   const isSignup = mode === "signup";
+  const currentHostname = typeof window !== "undefined" ? window.location.hostname : "";
+  const firebaseAuthSettingsUrl = `https://console.firebase.google.com/project/${encodeURIComponent(
+    FIREBASE_PROJECT_ID
+  )}/authentication/settings`;
+
+  const clearFeedback = () => {
+    setError("");
+    setErrorCode("");
+    setNotice("");
+    setCopiedDomain(false);
+  };
+
+  const handleCopyHostname = async () => {
+    if (!currentHostname) return;
+    try {
+      await navigator.clipboard.writeText(currentHostname);
+      setCopiedDomain(true);
+      setTimeout(() => setCopiedDomain(false), 2000);
+    } catch {
+      const textarea = document.createElement("textarea");
+      textarea.value = currentHostname;
+      textarea.setAttribute("readonly", "");
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand("copy");
+        setCopiedDomain(true);
+        setTimeout(() => setCopiedDomain(false), 2000);
+      } finally {
+        document.body.removeChild(textarea);
+      }
+    }
+  };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setError("");
-    setNotice("");
+    clearFeedback();
 
     if (!consent) {
       setError("يرجى الموافقة على حفظ بيانات الحساب والتقدم قبل المتابعة.");
@@ -87,15 +159,35 @@ export function AuthGate({
         await onAuthenticated(session);
       }
     } catch (caught) {
-      setError(authErrorMessage(caught));
+      const code = extractAuthErrorCode(caught);
+      setErrorCode(code);
+      setError(authErrorMessage(code));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    clearFeedback();
+    if (!consent) {
+      setError("يرجى الموافقة على حفظ بيانات الحساب والتقدم قبل المتابعة بحساب Google.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const session = await signInWithGoogle(consent);
+      await onAuthenticated(session);
+    } catch (caught) {
+      const code = extractAuthErrorCode(caught);
+      setErrorCode(code);
+      setError(authErrorMessage(code));
     } finally {
       setBusy(false);
     }
   };
 
   const handlePasswordReset = async () => {
-    setError("");
-    setNotice("");
+    clearFeedback();
     if (!email.trim()) {
       setError("أدخل بريدك الإلكتروني أولاً لإرسال رابط إعادة التعيين.");
       return;
@@ -105,7 +197,9 @@ export function AuthGate({
       await sendPasswordReset(email);
       setNotice("إن كان البريد مسجلاً، فستصلك رسالة تتضمن رابط إعادة تعيين كلمة المرور.");
     } catch (caught) {
-      setError(authErrorMessage(caught));
+      const code = extractAuthErrorCode(caught);
+      setErrorCode(code);
+      setError(authErrorMessage(code));
     } finally {
       setBusy(false);
     }
@@ -115,7 +209,7 @@ export function AuthGate({
     <main
       dir="rtl"
       lang="ar"
-      className="min-h-screen bg-[#F3F8F7] px-4 py-10 flex items-center justify-center"
+      className="min-h-screen bg-[#F3F8F7] px-4 pt-8 pb-16 sm:py-10 flex items-center justify-center"
     >
       <div className="w-full max-w-[440px]">
         <div className="text-center mb-6">
@@ -132,8 +226,7 @@ export function AuthGate({
               type="button"
               onClick={() => {
                 setMode("signin");
-                setError("");
-                setNotice("");
+                clearFeedback();
               }}
               className={`flex-1 rounded-xl py-2.5 text-sm font-bold transition-colors ${!isSignup ? "bg-white text-[#0D6241] shadow-sm" : "text-[#60757B]"}`}
             >
@@ -143,8 +236,7 @@ export function AuthGate({
               type="button"
               onClick={() => {
                 setMode("signup");
-                setError("");
-                setNotice("");
+                clearFeedback();
               }}
               className={`flex-1 rounded-xl py-2.5 text-sm font-bold transition-colors ${isSignup ? "bg-white text-[#0D6241] shadow-sm" : "text-[#60757B]"}`}
             >
@@ -235,9 +327,58 @@ export function AuthGate({
             </label>
 
             {error && (
-              <div role="alert" className="flex items-start gap-2 rounded-xl border border-[#F0D0D0] bg-[#FFF6F5] p-3 text-sm leading-6 text-[#933D39]">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-1" />
-                <span>{error}</span>
+              <div role="alert" className="rounded-xl border border-[#F0D0D0] bg-[#FFF6F5] p-3 text-sm leading-6 text-[#933D39]">
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-1" />
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <p>{error}</p>
+                    {errorCode === "auth/unauthorized-domain" && currentHostname && (
+                      <div className="space-y-2 pt-1 text-xs leading-5 text-[#7A3531]">
+                        <p>
+                          أضف هذا النطاق في{" "}
+                          <span dir="ltr" className="font-semibold">
+                            Firebase Authentication &gt; Settings &gt; Authorized domains
+                          </span>
+                          :
+                        </p>
+                        <div className="flex items-center gap-2 rounded-lg border border-[#EAC6C4] bg-white px-2.5 py-2">
+                          <code
+                            dir="ltr"
+                            className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[11px] text-[#0C2B3C]"
+                          >
+                            {currentHostname}
+                          </code>
+                          <button
+                            type="button"
+                            onClick={handleCopyHostname}
+                            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#DCE8E7] bg-[#F5F9F8] px-2 py-1 text-[11px] font-bold text-[#0D6241] hover:bg-[#EAF4F0] cursor-pointer"
+                          >
+                            {copiedDomain ? (
+                              <>
+                                <Check className="w-3.5 h-3.5" />
+                                <span>تم النسخ</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3.5 h-3.5" />
+                                <span>نسخ</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                        <a
+                          href={firebaseAuthSettingsUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 font-bold text-[#0D6241] hover:underline"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                          <span>فتح إعدادات النطاقات في Firebase Console</span>
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                </div>
               </div>
             )}
 
@@ -251,12 +392,30 @@ export function AuthGate({
             <button
               type="submit"
               disabled={busy || !consent}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#0D6241] hover:bg-[#0A5136] disabled:opacity-55 disabled:cursor-not-allowed py-3.5 text-sm font-extrabold text-white shadow-md shadow-[#0D6241]/15 transition-colors"
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#0D6241] hover:bg-[#0A5136] disabled:opacity-55 disabled:cursor-not-allowed py-3.5 text-sm font-extrabold text-white shadow-md shadow-[#0D6241]/15 transition-colors cursor-pointer"
             >
               {busy ? <LoaderCircle className="w-4 h-4 animate-spin" /> : null}
               {busy ? "جارٍ المعالجة..." : isSignup ? "إنشاء الحساب" : "تسجيل الدخول"}
             </button>
           </form>
+
+          <div className="my-5 flex items-center gap-3 text-xs font-semibold text-[#7A8F96]">
+            <span className="h-px flex-1 bg-[#DCE8E7]" aria-hidden="true" />
+            <span>أو</span>
+            <span className="h-px flex-1 bg-[#DCE8E7]" aria-hidden="true" />
+          </div>
+
+          <button
+            type="button"
+            onClick={handleGoogleSignIn}
+            disabled={busy}
+            className="w-full inline-flex items-center justify-center gap-3 rounded-xl border border-[#D4E2E4] bg-white hover:bg-[#F5FAF8] hover:border-[#B8D1CC] disabled:opacity-55 disabled:cursor-not-allowed py-3 px-4 text-sm font-bold text-[#0C2B3C] transition-colors cursor-pointer"
+          >
+            {busy ? <LoaderCircle className="w-4 h-4 animate-spin text-[#0D6241]" /> : <GoogleMark />}
+            <span>
+              {isSignup ? "إنشاء حساب عبر Google" : "المتابعة بحساب Google"}
+            </span>
+          </button>
 
           {!isSignup && (
             <button

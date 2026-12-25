@@ -2,11 +2,13 @@ const runtimeEnv = import.meta.env;
 
 const FIREBASE_API_KEY =
   runtimeEnv.VITE_FIREBASE_API_KEY || "AIzaSyCw2IwWtxjsz9H_ORJmmjJViM5cPvFQCu8";
-const FIREBASE_PROJECT_ID =
+export const FIREBASE_PROJECT_ID =
   runtimeEnv.VITE_FIREBASE_PROJECT_ID || "gen-lang-client-0599184832";
 const FIREBASE_DATABASE_ID =
   runtimeEnv.VITE_FIREBASE_DATABASE_ID ||
   "ai-studio-recoverydz-cd128ad0-41df-4647-804a-035aeeabbb64";
+const FIREBASE_AUTH_DOMAIN =
+  runtimeEnv.VITE_FIREBASE_AUTH_DOMAIN || `${FIREBASE_PROJECT_ID}.firebaseapp.com`;
 
 const SESSION_KEY = "recovery_dz_firebase_session_v1";
 const AUTH_BASE_URL = "https://identitytoolkit.googleapis.com/v1";
@@ -131,12 +133,54 @@ function storeSession(session: AuthSession): void {
   }
 }
 
+let firebaseAuthPromise: Promise<import("firebase/auth").Auth> | null = null;
+let firebaseAuthInstance: import("firebase/auth").Auth | null = null;
+
+async function getFirebaseAuth(): Promise<import("firebase/auth").Auth> {
+  if (firebaseAuthInstance) return firebaseAuthInstance;
+  if (!firebaseAuthPromise) {
+    firebaseAuthPromise = (async () => {
+      const [{ getApps, initializeApp }, { getAuth }] = await Promise.all([
+        import("firebase/app"),
+        import("firebase/auth"),
+      ]);
+      const appName = "recovery-dz-google-auth";
+      const existing = getApps().find((app) => app.name === appName);
+      const app =
+        existing ||
+        initializeApp(
+          {
+            apiKey: FIREBASE_API_KEY,
+            authDomain: FIREBASE_AUTH_DOMAIN,
+            projectId: FIREBASE_PROJECT_ID,
+          },
+          appName
+        );
+      firebaseAuthInstance = getAuth(app);
+      return firebaseAuthInstance;
+    })();
+  }
+  try {
+    return await firebaseAuthPromise;
+  } catch (error) {
+    firebaseAuthPromise = null;
+    throw error;
+  }
+}
+
 export function clearAuthSession(): void {
   const storage = getSessionStorage();
   try {
     storage?.removeItem(SESSION_KEY);
   } catch {
     // The user is still signed out in application state.
+  }
+  if (firebaseAuthInstance) {
+    import("firebase/auth")
+      .then(({ signOut }) => signOut(firebaseAuthInstance!))
+      .catch(() => {
+        // Ignore SDK sign-out errors after clearing local session state.
+      });
   }
 }
 
@@ -341,6 +385,59 @@ export async function signInWithEmail(
     },
     email
   );
+  await ensureUserProfile(session, consentGranted);
+  storeSession(session);
+  return session;
+}
+
+export async function signInWithGoogle(
+  consentGranted: boolean
+): Promise<AuthSession> {
+  let result: import("firebase/auth").UserCredential;
+  try {
+    const [auth, { GoogleAuthProvider, signInWithPopup, signOut }] =
+      await Promise.all([getFirebaseAuth(), import("firebase/auth")]);
+    const provider = new GoogleAuthProvider();
+    provider.addScope("email");
+    provider.addScope("profile");
+    provider.setCustomParameters({ prompt: "select_account" });
+    result = await signInWithPopup(auth, provider);
+
+    if (!result.user.emailVerified) {
+      await signOut(auth).catch(() => {});
+      throw new FirebaseServiceError("EMAIL_NOT_VERIFIED");
+    }
+  } catch (error) {
+    if (error instanceof FirebaseServiceError) throw error;
+    const rawCode =
+      error && typeof error === "object" && "code" in error
+        ? String((error as { code?: unknown }).code || "")
+        : "";
+    throw new FirebaseServiceError(rawCode || "GOOGLE_SIGN_IN_FAILED");
+  }
+
+  const user = result.user;
+  const tokenResult = await user.getIdTokenResult();
+  const expiresAt = Date.parse(tokenResult.expirationTime);
+  const email = (user.email || "").trim().toLowerCase();
+  const displayName = (
+    user.displayName?.trim() ||
+    (email.includes("@") ? email.slice(0, email.indexOf("@")) : "عضو Recovery DZ")
+  ).slice(0, 80);
+
+  if (!user.uid || !tokenResult.token || !user.refreshToken) {
+    throw new FirebaseServiceError("INVALID_AUTH_RESPONSE");
+  }
+
+  const session: AuthSession = {
+    uid: user.uid,
+    email,
+    displayName,
+    idToken: tokenResult.token,
+    refreshToken: user.refreshToken,
+    expiresAt: Number.isFinite(expiresAt) ? expiresAt : Date.now() + 3600 * 1000,
+  };
+
   await ensureUserProfile(session, consentGranted);
   storeSession(session);
   return session;
