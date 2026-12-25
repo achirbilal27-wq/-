@@ -87,19 +87,21 @@ function loadAdminContent(): AdminContent {
   const isValidCollection = (value: unknown): boolean => {
     if (!Array.isArray(value) || value.length === 0) return false;
     const ids = value.map((item) => item && typeof item.id === "string" ? item.id : null);
-    return ids.every((id) => typeof id === "string" && id.length > 0)
+    return ids.every((id) => typeof id === "string" && id.trim().length > 0)
       && new Set(ids).size === ids.length;
   };
+  const readCollection = <T,>(value: unknown, fallback: T[]): T[] =>
+    isValidCollection(value) ? value as T[] : fallback;
   try {
     const raw = localStorage.getItem(STORAGE_KEY_ADMIN_CONTENT);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<AdminContent>;
     return {
-      programs: isValidCollection(parsed.programs) ? parsed.programs : defaults.programs,
-      centers: isValidCollection(parsed.centers) ? parsed.centers : defaults.centers,
-      services: isValidCollection(parsed.services) ? parsed.services : defaults.services,
-      news: isValidCollection(parsed.news) ? parsed.news : defaults.news,
-      faqs: isValidCollection(parsed.faqs) ? parsed.faqs : defaults.faqs,
+      programs: readCollection(parsed.programs, defaults.programs),
+      centers: readCollection(parsed.centers, defaults.centers),
+      services: readCollection(parsed.services, defaults.services),
+      news: readCollection(parsed.news, defaults.news),
+      faqs: readCollection(parsed.faqs, defaults.faqs),
     };
   } catch {
     return defaults;
