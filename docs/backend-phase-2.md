@@ -44,9 +44,25 @@ The UI runs independently using `bun run dev`. In local development, add the web
 
 ## Deploy the API
 
-Build and run the included container on a Node 22 HTTPS platform. On Cloud Run, attach a runtime service identity only if other server-side Google Cloud APIs are later added; this API currently uses the authenticated user's Firebase token for Firestore operations. Configure the environment variables above in the Cloud Run service settings, then set `VITE_API_BASE_URL` in the web build configuration and redeploy the Pages site.
+The container listens on `PORT` (default `8080`) and exposes `GET /api/health`.
 
-The container listens on `PORT` and exposes `GET /api/health`.
+For Google Cloud Run, enable Cloud Run and Cloud Build APIs and use an authorized Google Cloud identity with permission to deploy Cloud Run services and build source. From the repository root:
+
+```bash
+gcloud run deploy recovery-dz-api \
+  --source . \
+  --project gen-lang-client-0599184832 \
+  --region [YOUR_REGION] \
+  --allow-unauthenticated \
+  --port 8080 \
+  --set-env-vars "^@^FIREBASE_PROJECT_ID=gen-lang-client-0599184832@FIREBASE_DATABASE_ID=ai-studio-recoverydz-cd128ad0-41df-4647-804a-035aeeabbb64@ALLOWED_ORIGINS=https://achirbil27-wq.github.io@GEMINI_MODEL=gemini-2.5-flash"
+```
+
+The API itself verifies Firebase ID tokens for every protected route. Cloud Run must allow unauthenticated HTTP access so Firebase-authenticated browser requests can reach the API; do not expose any admin function without its Firebase role checks. No Firebase service-account private key is required at runtime because Firestore requests use the caller's ID token.
+
+When the service is deployed, copy its HTTPS service URL into the GitHub repository variable `VITE_API_BASE_URL` (Actions → Variables), without a trailing slash, then run the Pages deployment workflow again. Set `GEMINI_API_KEY` as a server-side Cloud Run secret only if the educational assistant and calm-card generator should be enabled. Never put this key in a `VITE_*` variable.
+
+The container can also be run locally with `docker build -t recovery-dz-api .` followed by `docker run --rm -p 8080:8080 --env-file .env recovery-dz-api`.
 
 ## Implemented endpoints
 
