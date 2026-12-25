@@ -179,7 +179,6 @@ async function firestoreQueryAll(
     body: JSON.stringify({
       structuredQuery: {
         from: [{ collectionId }],
-        orderBy: [{ field: { fieldPath: "createdAt" }, direction: "DESCENDING" }],
         limit: pageSize,
       },
     }),
@@ -189,7 +188,7 @@ async function firestoreQueryAll(
     throw new ApiError(response.status === 403 ? 403 : 502, "Firestore query failed.");
   }
   return Array.isArray(payload)
-    ? payload.flatMap((row) => row.document ? [row.document] : [])
+    ? newestFirst(payload.flatMap((row) => row.document ? [row.document] : []))
     : [];
 }
 
@@ -216,7 +215,6 @@ async function firestoreQuery(
             value: { stringValue: uid },
           },
         },
-        orderBy: [{ field: { fieldPath: "createdAt" }, direction: "DESCENDING" }],
         limit: pageSize,
       },
     }),
@@ -228,6 +226,15 @@ async function firestoreQuery(
   return Array.isArray(payload)
     ? payload.flatMap((row) => row.document ? [row.document] : [])
     : [];
+}
+
+function newestFirst(documents: FirestoreDocument[]): FirestoreDocument[] {
+  return documents.sort((left, right) => {
+    const leftTime = Date.parse(String(decodeValue(left.fields?.createdAt) || ""));
+    const rightTime = Date.parse(String(decodeValue(right.fields?.createdAt) || ""));
+    return (Number.isFinite(rightTime) ? rightTime : 0) -
+      (Number.isFinite(leftTime) ? leftTime : 0);
+  });
 }
 
 function decodeValue(value: Record<string, unknown> | undefined): unknown {
