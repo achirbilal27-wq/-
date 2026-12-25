@@ -170,5 +170,179 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create, update, delete: if false;
     }
+
+
+    function isSpecialist(uid) {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/cmsRoles/$(uid))
+        && get(/databases/$(database)/documents/cmsRoles/$(uid)).data.role == 'specialist'
+        && get(/databases/$(database)/documents/cmsRoles/$(uid)).data.active == true;
+    }
+
+    function validCmsState(data, stateKey) {
+      return data.keys().hasAll([
+          'stateKey', 'schemaVersion', 'revision', 'payloadJson', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'stateKey', 'schemaVersion', 'revision', 'payloadJson', 'updatedBy', 'updatedAt'
+        ])
+        && data.stateKey == stateKey
+        && data.schemaVersion == 1
+        && data.revision is int
+        && data.revision >= 1
+        && data.payloadJson is string
+        && data.payloadJson.size() <= 950000
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt == request.time;
+    }
+
+    function isAppointmentCreate(data) {
+      return data.keys().hasAll([
+          'createdByUid', 'centerId', 'centerName', 'contactAlias',
+          'contactPhone', 'consentDataProcessing', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'createdByUid', 'centerId', 'centerName', 'contactAlias',
+          'contactPhone', 'consentDataProcessing', 'status', 'createdAt',
+          'updatedAt', 'assignedSpecialistUid'
+        ])
+        && data.createdByUid == request.auth.uid
+        && data.centerId is string
+        && data.centerId.matches('^[a-zA-Z0-9_-]{1,100}$')
+        && data.centerName is string
+        && data.centerName.size() >= 2
+        && data.centerName.size() <= 180
+        && data.contactAlias is string
+        && data.contactAlias.size() >= 2
+        && data.contactAlias.size() <= 80
+        && data.contactPhone is string
+        && data.contactPhone.size() >= 6
+        && data.contactPhone.size() <= 30
+        && data.consentDataProcessing == true
+        && data.status == 'requested'
+        && data.createdAt == request.time
+        && data.updatedAt == request.time
+        && (!('assignedSpecialistUid' in data) || data.assignedSpecialistUid == '');
+    }
+
+    function appointmentOwnerCancel() {
+      return isOwner(resource.data.createdByUid)
+        && resource.data.status == 'requested'
+        && request.resource.data.status == 'cancelled'
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']);
+    }
+
+    function assignedSpecialistStatusUpdate() {
+      return isSpecialist(request.auth.uid)
+        && resource.data.assignedSpecialistUid == request.auth.uid
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && (
+          (resource.data.status == 'requested'
+            && request.resource.data.status in ['accepted', 'declined'])
+          || (resource.data.status == 'accepted'
+            && request.resource.data.status == 'completed')
+        );
+    }
+
+    function adminAppointmentAssignment() {
+      return isAdmin()
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.assignedSpecialistUid is string
+        && isSpecialist(request.resource.data.assignedSpecialistUid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'assignedSpecialistUid', 'updatedAt'
+        ]);
+    }
+
+    // CMS is stored as versioned JSON payloads. Public clients read only the
+    // published snapshot; draft mutation and publishing require a verified admin.
+    match /cmsState/{stateKey} {
+      allow get: if isValidId(stateKey)
+        && ((stateKey == 'published' && isVerifiedUser()) || isAdmin());
+      allow list: if false;
+      allow create, update: if stateKey in ['draft', 'published']
+        && isAdmin()
+        && validCmsState(incoming(), stateKey);
+      allow delete: if false;
+    }
+
+    match /cmsAuditLogs/{auditId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(auditId)
+        && isAdmin()
+        && incoming().keys().hasAll(['actorUid', 'action', 'targetType', 'targetId', 'createdAt'])
+        && incoming().keys().hasOnly(['actorUid', 'action', 'targetType', 'targetId', 'createdAt'])
+        && incoming().actorUid == request.auth.uid
+        && incoming().action is string
+        && incoming().action.size() <= 80
+        && incoming().targetType is string
+        && incoming().targetType.size() <= 60
+        && incoming().targetId is string
+        && incoming().targetId.size() <= 128
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /cmsVersions/{versionId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(versionId)
+        && isAdmin()
+        && incoming().keys().hasAll(['actorUid', 'payloadJson', 'createdAt'])
+        && incoming().keys().hasOnly(['actorUid', 'payloadJson', 'createdAt'])
+        && incoming().actorUid == request.auth.uid
+        && incoming().payloadJson is string
+        && incoming().payloadJson.size() <= 950000
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // Specialist roles are issued by an existing administrator. The browser
+    // cannot create admin privileges or grant a role to itself.
+    match /cmsRoles/{targetUid} {
+      allow get: if isValidId(targetUid) && (isOwner(targetUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(targetUid)
+        && isAdmin()
+        && request.auth.uid != targetUid
+        && incoming().keys().hasAll(['uid', 'role', 'active', 'assignedBy', 'updatedAt'])
+        && incoming().keys().hasOnly(['uid', 'role', 'active', 'assignedBy', 'updatedAt'])
+        && incoming().uid == targetUid
+        && incoming().role in ['specialist', 'editor', 'viewer']
+        && incoming().active is bool
+        && incoming().assignedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(targetUid) && isAdmin() && request.auth.uid != targetUid;
+    }
+
+    match /appointments/{appointmentId} {
+      allow get: if isValidId(appointmentId)
+        && (
+          isOwner(resource.data.createdByUid)
+          || isAdmin()
+          || (isSpecialist(request.auth.uid)
+            && resource.data.assignedSpecialistUid == request.auth.uid)
+        );
+
+      allow list: if
+        isOwner(resource.data.createdByUid)
+        || isAdmin()
+        || (isSpecialist(request.auth.uid)
+          && resource.data.assignedSpecialistUid == request.auth.uid);
+
+      allow create: if isValidId(appointmentId)
+        && isVerifiedUser()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['recovering', 'family']
+        && isAppointmentCreate(incoming());
+
+      allow update: if
+        appointmentOwnerCancel()
+        || assignedSpecialistStatusUpdate()
+        || adminAppointmentAssignment();
+
+      allow delete: if false;
+    }
   }
 }
