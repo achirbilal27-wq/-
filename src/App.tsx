@@ -257,6 +257,10 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
   }, [lang, isRtl]);
 
   useEffect(() => {
+    document.title = siteConfig.shortCode ? siteConfig.brandName + " · " + siteConfig.shortCode : siteConfig.brandName;
+  }, [siteConfig.brandName, siteConfig.shortCode]);
+
+  useEffect(() => {
     const safeColor = (value: string, fallback: string) => /^#[0-9a-fA-F]{6}$/.test(value) ? value : fallback;
     const theme = siteConfig.theme;
     const ink = safeColor(theme.ink, "#0C2B3C");
@@ -627,7 +631,7 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
     });
 
     return results.slice(0, 6);
-  }, [searchQuery, lang, programs, centers, services]);
+  }, [searchQuery, lang, programs, centers, services, interfaceCopy]);
 
   // Display order in RTL: life (rightmost) -> mental -> relapse -> family (leftmost next to 70% ring)
   const orderedDashboardPrograms = useMemo(() => {
