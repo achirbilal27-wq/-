@@ -28,7 +28,6 @@ import {
   X,
 } from "lucide-react";
 import {
-  DEFAULT_COMPLETED_MODULES,
   FAQ_ITEMS,
   HERO_BANNER_IMAGE,
   INITIAL_NOTIFICATIONS,
@@ -70,6 +69,15 @@ import {
 import { EditableSvgStudio } from "./components/EditableSvgStudio";
 import { AdminDashboard, isValidAdminCollection } from "./components/AdminDashboard";
 import type { AdminContent } from "./components/AdminDashboard";
+import { AuthGate } from "./components/AuthGate";
+import {
+  AuthSession,
+  clearAuthSession,
+  getAdminAccess,
+  loadModuleProgress,
+  restoreAuthSession,
+  syncModuleProgress,
+} from "./lib/firebaseRest";
 
 const STORAGE_KEY_MODULES = "recovery_dz_completed_modules_v1";
 const STORAGE_KEY_PREFS = "recovery_dz_prefs_v1";
@@ -105,8 +113,8 @@ function loadAdminContent(): AdminContent {
 }
 
 const DEFAULT_PREFS: UserPreferences = {
-  displayName: "روقية ذويب",
-  email: "rokia@recoverydz.org",
+  displayName: "",
+  email: "",
   language: "ar",
   textSize: "normal",
   notifyReminders: true,
@@ -128,7 +136,22 @@ function ProgramCardIcon({
   return <Users className="w-12 h-12" style={style} strokeWidth={1.85} />;
 }
 
-export default function App() {
+interface RecoveryDashboardProps {
+  session: AuthSession;
+  isAdmin: boolean;
+  onSignOut: () => void;
+}
+
+function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardProps) {
+  const userModulesStorageKey = `${STORAGE_KEY_MODULES}:${session.uid}`;
+  const userPrefsStorageKey = `${STORAGE_KEY_PREFS}:${session.uid}`;
+  const userMoodsStorageKey = `${STORAGE_KEY_MOODS}:${session.uid}`;
+  const [progressCloudReady, setProgressCloudReady] = useState(false);
+  const [progressCloudStatus, setProgressCloudStatus] = useState<
+    "loading" | "saved" | "saving" | "error"
+  >("loading");
+  const [progressCloudError, setProgressCloudError] = useState("");
+  const [progressReloadKey, setProgressReloadKey] = useState(0);
   const [route, setRoute] = useState<NavRoute>("home");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [heroIndex, setHeroIndex] = useState(0);
@@ -151,35 +174,38 @@ export default function App() {
   const newsArticles = adminContent.news;
   const faqs = adminContent.faqs;
 
-  const [completedModules, setCompletedModules] = useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY_MODULES);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed;
-      }
-    } catch {
-      // ignore storage errors
-    }
-    return DEFAULT_COMPLETED_MODULES;
-  });
-
+  const [completedModules, setCompletedModules] = useState<string[]>([]);
   const [prefs, setPrefs] = useState<UserPreferences>(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY_PREFS);
-      if (saved) return { ...DEFAULT_PREFS, ...JSON.parse(saved) };
+      const saved = localStorage.getItem(userPrefsStorageKey);
+      if (saved) {
+        const parsed = JSON.parse(saved) as Partial<UserPreferences>;
+        return {
+          ...DEFAULT_PREFS,
+          ...parsed,
+          displayName: parsed.displayName || session.displayName,
+          email: session.email,
+        };
+      }
     } catch {
-      // ignore storage errors
+      // ignore invalid local preference cache
     }
-    return DEFAULT_PREFS;
+    return {
+      ...DEFAULT_PREFS,
+      displayName: session.displayName,
+      email: session.email,
+    };
   });
 
   const [moodEntries, setMoodEntries] = useState<MoodEntry[]>(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY_MOODS);
-      if (saved) return JSON.parse(saved);
+      const saved = localStorage.getItem(userMoodsStorageKey);
+      if (saved) {
+        const parsed: unknown = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed as MoodEntry[];
+      }
     } catch {
-      // ignore storage errors
+      // ignore invalid local mood cache
     }
     return [];
   });
@@ -199,20 +225,48 @@ export default function App() {
   }, [lang, isRtl]);
 
   useEffect(() => {
+    let active = true;
+    setProgressCloudReady(false);
+    setProgressCloudStatus("loading");
+    setProgressCloudError("");
+
+    loadModuleProgress(session)
+      .then((cloudModules) => {
+        if (!active) return;
+        setCompletedModules(cloudModules);
+        setProgressCloudReady(true);
+        setProgressCloudStatus("saved");
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setProgressCloudReady(false);
+        setProgressCloudStatus("error");
+        setProgressCloudError(
+          error instanceof Error ? error.message : "تعذر قراءة تقدم الحساب من قاعدة البيانات."
+        );
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [session.uid, session.idToken, progressReloadKey]);
+
+  useEffect(() => {
+    if (!progressCloudReady) return;
     try {
-      localStorage.setItem(STORAGE_KEY_MODULES, JSON.stringify(completedModules));
+      localStorage.setItem(userModulesStorageKey, JSON.stringify(completedModules));
     } catch {
-      // ignore
+      // The cloud record remains authoritative if local cache storage is unavailable.
     }
-  }, [completedModules]);
+  }, [completedModules, progressCloudReady, userModulesStorageKey]);
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY_PREFS, JSON.stringify(prefs));
+      localStorage.setItem(userPrefsStorageKey, JSON.stringify(prefs));
     } catch {
-      // ignore
+      // Preferences remain available in memory for this session.
     }
-  }, [prefs]);
+  }, [prefs, userPrefsStorageKey]);
 
   useEffect(() => {
     try {
@@ -224,11 +278,30 @@ export default function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY_MOODS, JSON.stringify(moodEntries));
+      localStorage.setItem(userMoodsStorageKey, JSON.stringify(moodEntries));
     } catch {
-      // ignore
+      // Mood entries are local-only in this phase.
     }
-  }, [moodEntries]);
+  }, [moodEntries, userMoodsStorageKey]);
+
+  useEffect(() => {
+    if (!progressCloudReady) return;
+    setProgressCloudStatus("saving");
+    const timer = window.setTimeout(() => {
+      syncModuleProgress(session, completedModules)
+        .then(() => {
+          setProgressCloudStatus("saved");
+          setProgressCloudError("");
+        })
+        .catch((error: unknown) => {
+          setProgressCloudStatus("error");
+          setProgressCloudError(
+            error instanceof Error ? error.message : "تعذر حفظ التقدم في قاعدة البيانات."
+          );
+        });
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [completedModules, progressCloudReady, session]);
 
   useEffect(() => {
     const onOutsideClick = (e: MouseEvent) => {
@@ -255,6 +328,7 @@ export default function App() {
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   const toggleModule = (moduleId: string) => {
+    if (!progressCloudReady) return;
     setCompletedModules((prev) =>
       prev.includes(moduleId) ? prev.filter((id) => id !== moduleId) : [...prev, moduleId]
     );
@@ -712,6 +786,63 @@ export default function App() {
 
         {/* Scrollable Workspace Content */}
         <main className="flex-1 px-4 md:px-6 xl:px-7 py-4 md:py-5 max-w-[1380px] w-full mx-auto space-y-5">
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex items-center justify-between gap-3 px-1 text-[11px] text-[#587079]"
+          >
+            <span>
+              {lang === "ar"
+                ? progressCloudStatus === "loading"
+                  ? "جارٍ تحميل تقدمك من الحساب..."
+                  : progressCloudStatus === "saving"
+                  ? "جارٍ مزامنة تقدمك مع حسابك..."
+                  : progressCloudStatus === "error"
+                  ? "تعذرت مزامنة التقدم السحابي."
+                  : "تقدمك محفوظ في حسابك."
+                : lang === "fr"
+                ? progressCloudStatus === "loading"
+                  ? "Chargement de votre progression..."
+                  : progressCloudStatus === "saving"
+                  ? "Synchronisation de votre progression..."
+                  : progressCloudStatus === "error"
+                  ? "La synchronisation est indisponible."
+                  : "Votre progression est enregistrée."
+                : progressCloudStatus === "loading"
+                ? "Loading your account progress..."
+                : progressCloudStatus === "saving"
+                ? "Syncing your progress..."
+                : progressCloudStatus === "error"
+                ? "Cloud progress sync failed."
+                : "Your progress is saved to your account."}
+            </span>
+            {progressCloudStatus === "error" && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (progressCloudReady) {
+                    setProgressCloudStatus("saving");
+                    syncModuleProgress(session, completedModules)
+                      .then(() => {
+                        setProgressCloudStatus("saved");
+                        setProgressCloudError("");
+                      })
+                      .catch((error: unknown) => {
+                        setProgressCloudStatus("error");
+                        setProgressCloudError(
+                          error instanceof Error ? error.message : "تعذر حفظ التقدم."
+                        );
+                      });
+                  } else {
+                    setProgressReloadKey((value) => value + 1);
+                  }
+                }}
+                className="shrink-0 font-bold text-[#0D6241] hover:underline"
+              >
+                {lang === "ar" ? "إعادة المحاولة" : lang === "fr" ? "Réessayer" : "Retry"}
+              </button>
+            )}
+          </div>
           {route === "home" && (
             <div className="space-y-5 animate-gentle-in">
               {/* HERO BANNER */}
@@ -1029,7 +1160,9 @@ export default function App() {
             <SettingsView
               prefs={prefs}
               onUpdatePrefs={handleUpdatePrefs}
-              onResetProgress={() => setCompletedModules(DEFAULT_COMPLETED_MODULES)}
+              onResetProgress={() => {
+                if (progressCloudReady) setCompletedModules([]);
+              }}
             />
           )}
 
@@ -1037,7 +1170,7 @@ export default function App() {
 
           {/* TRUST FOOTER STRIP matching screenshot */}
           <footer
-            onClick={(event) => {
+            onClick={isAdmin ? (event) => {
               const now = Date.now();
               if (now - adminFooterTap.current.lastAt > 1800) {
                 adminFooterTap.current = { count: 1, lastAt: now };
@@ -1048,8 +1181,8 @@ export default function App() {
                 adminFooterTap.current = { count: 0, lastAt: 0 };
                 setAdminOpen(true);
               }
-            }}
-            className="relative rounded-[18px] bg-[#E8F2F1] border border-[#D4E4E2] overflow-hidden min-h-[78px] flex items-center mt-2">
+            } : undefined}
+            className={`relative rounded-[18px] bg-[#E8F2F1] border border-[#D4E4E2] overflow-hidden min-h-[78px] flex items-center mt-2 ${isAdmin ? "cursor-pointer" : ""}`}>
             {/* Flowing Algerian Flag Wave on start corner (RIGHT in RTL) */}
             <div className="hidden md:block absolute top-0 bottom-0 start-0 pointer-events-none">
               <FooterAlgerianWave />
@@ -1176,7 +1309,9 @@ export default function App() {
       <AdminDashboard
         open={adminOpen}
         onClose={() => setAdminOpen(false)}
-        onOpen={() => setAdminOpen(true)}
+        onOpen={() => {
+          if (isAdmin) setAdminOpen(true);
+        }}
         language={lang}
         route={route}
         content={adminContent}
@@ -1214,7 +1349,7 @@ export default function App() {
             </h3>
             <p className="text-sm text-[#4B6472]">
               {lang === "ar"
-                ? "هل تريد مسح الجلسة والعودة إلى الصفحة الرئيسية؟"
+                ? "هل تريد تسجيل الخروج من حسابك على هذا الجهاز؟"
                 : lang === "fr"
                 ? "Souhaitez-vous fermer votre session locale ?"
                 : "Would you like to end this local session?"}
@@ -1231,7 +1366,7 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   setLogoutModalOpen(false);
-                  navigate("home");
+                  onSignOut();
                 }}
                 className="flex-1 py-2.5 rounded-xl bg-[#0D6241] text-white text-sm font-semibold cursor-pointer"
               >
@@ -1242,5 +1377,73 @@ export default function App() {
         </div>
       )}
     </div>
+  );
+}
+
+
+export default function App() {
+  const [authReady, setAuthReady] = useState(false);
+  const [session, setSession] = useState<AuthSession | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+
+    restoreAuthSession()
+      .then(async (restoredSession) => {
+        if (!active || !restoredSession) return;
+        const adminAccess = await getAdminAccess(restoredSession);
+        if (!active) return;
+        setIsAdmin(adminAccess);
+        setSession(restoredSession);
+      })
+      .catch(() => {
+        clearAuthSession();
+      })
+      .finally(() => {
+        if (active) setAuthReady(true);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleAuthenticated = async (authenticatedSession: AuthSession) => {
+    const adminAccess = await getAdminAccess(authenticatedSession);
+    setIsAdmin(adminAccess);
+    setSession(authenticatedSession);
+  };
+
+  const handleSignOut = () => {
+    clearAuthSession();
+    setIsAdmin(false);
+    setSession(null);
+  };
+
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-[#F3F8F7] flex items-center justify-center px-4" dir="rtl">
+        <div className="text-center">
+          <div className="mx-auto w-12 h-12 rounded-2xl bg-[#0D6241] text-white flex items-center justify-center animate-pulse">
+            <Sprout className="w-6 h-6" />
+          </div>
+          <p className="mt-4 text-sm font-bold text-[#355260]">جارٍ التحقق من جلسة الدخول...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!session) {
+    return <AuthGate onAuthenticated={handleAuthenticated} />;
+  }
+
+  return (
+    <RecoveryDashboard
+      key={session.uid}
+      session={session}
+      isAdmin={isAdmin}
+      onSignOut={handleSignOut}
+    />
   );
 }
