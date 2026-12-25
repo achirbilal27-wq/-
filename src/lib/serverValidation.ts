@@ -46,7 +46,7 @@ function isSafeImageSource(value: unknown): boolean {
 }
 
 function validIds(value: unknown): value is Record<string, unknown>[] {
-  if (!Array.isArray(value) || value.length === 0 || value.length > 500) return false;
+  if (!Array.isArray(value) || value.length > 500) return false;
   const ids = value.map((item) => isRecord(item) ? item.id : null);
   return ids.every((id) => typeof id === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(id)) &&
     new Set(ids).size === ids.length;
