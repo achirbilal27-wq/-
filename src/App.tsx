@@ -67,10 +67,34 @@ import {
   SupportView,
 } from "./components/SecondaryViews";
 import { EditableSvgStudio } from "./components/EditableSvgStudio";
+import { AdminDashboard, AdminContent } from "./components/AdminDashboard";
 
 const STORAGE_KEY_MODULES = "recovery_dz_completed_modules_v1";
 const STORAGE_KEY_PREFS = "recovery_dz_prefs_v1";
 const STORAGE_KEY_MOODS = "recovery_dz_moods_v1";
+const STORAGE_KEY_ADMIN_CONTENT = "recovery_dz_admin_content_v1";
+
+function loadAdminContent(): AdminContent {
+  const defaults: AdminContent = {
+    programs: structuredClone(INITIAL_PROGRAMS),
+    centers: structuredClone(TREATMENT_CENTERS),
+    services: structuredClone(SERVICES_LIST),
+    news: structuredClone(NEWS_ARTICLES),
+  };
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_ADMIN_CONTENT);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<AdminContent>;
+    return {
+      programs: Array.isArray(parsed.programs) ? parsed.programs : defaults.programs,
+      centers: Array.isArray(parsed.centers) ? parsed.centers : defaults.centers,
+      services: Array.isArray(parsed.services) ? parsed.services : defaults.services,
+      news: Array.isArray(parsed.news) ? parsed.news : defaults.news,
+    };
+  } catch {
+    return defaults;
+  }
+}
 
 const DEFAULT_PREFS: UserPreferences = {
   displayName: "روقية ذويب",
@@ -110,6 +134,13 @@ export default function App() {
   const [newsModalOpen, setNewsModalOpen] = useState(false);
   const [activeNewsModal, setActiveNewsModal] = useState<NewsArticle | null>(null);
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
+  const [adminContent, setAdminContent] = useState<AdminContent>(loadAdminContent);
+  const adminFooterTap = useRef({ count: 0, lastAt: 0 });
+  const programs = adminContent.programs;
+  const centers = adminContent.centers;
+  const services = adminContent.services;
+  const newsArticles = adminContent.news;
 
   const [completedModules, setCompletedModules] = useState<string[]>(() => {
     try {
@@ -176,6 +207,14 @@ export default function App() {
 
   useEffect(() => {
     try {
+      localStorage.setItem(STORAGE_KEY_ADMIN_CONTENT, JSON.stringify(adminContent));
+    } catch {
+      // Admin content stays in memory when browser storage is full.
+    }
+  }, [adminContent]);
+
+  useEffect(() => {
+    try {
       localStorage.setItem(STORAGE_KEY_MOODS, JSON.stringify(moodEntries));
     } catch {
       // ignore
@@ -193,8 +232,8 @@ export default function App() {
   }, []);
 
   const totalModules = useMemo(
-    () => INITIAL_PROGRAMS.reduce((acc, p) => acc + p.modules.length, 0),
-    []
+    () => programs.reduce((acc, p) => acc + p.modules.length, 0),
+    [programs]
   );
   const progressPercent = Math.round((completedModules.length / totalModules) * 100);
   const unreadCount = notifications.filter((n) => !n.read).length;
@@ -231,7 +270,7 @@ export default function App() {
     if (!q) return [];
     const results: { id: string; title: string; subtitle: string; onSelect: () => void }[] = [];
 
-    INITIAL_PROGRAMS.forEach((p) => {
+    programs.forEach((p) => {
       if (
         p.title.ar.toLowerCase().includes(q) ||
         p.title.fr.toLowerCase().includes(q) ||
@@ -251,7 +290,7 @@ export default function App() {
       }
     });
 
-    TREATMENT_CENTERS.forEach((c) => {
+    centers.forEach((c) => {
       if (
         c.name.ar.toLowerCase().includes(q) ||
         c.name.fr.toLowerCase().includes(q) ||
@@ -272,7 +311,7 @@ export default function App() {
       }
     });
 
-    SERVICES_LIST.forEach((s) => {
+    services.forEach((s) => {
       if (
         s.title.ar.toLowerCase().includes(q) ||
         s.title.fr.toLowerCase().includes(q) ||
@@ -291,13 +330,13 @@ export default function App() {
     });
 
     return results.slice(0, 6);
-  }, [searchQuery, lang]);
+  }, [searchQuery, lang, programs, centers, services]);
 
   // Display order in RTL: life (rightmost) -> mental -> relapse -> family (leftmost next to 70% ring)
   const orderedDashboardPrograms = useMemo(() => {
     const order: RecoveryProgram["id"][] = ["life", "mental", "relapse", "family"];
-    return order.map((id) => INITIAL_PROGRAMS.find((p) => p.id === id)!);
-  }, []);
+    return order.map((id) => programs.find((p) => p.id === id)).filter((item): item is RecoveryProgram => Boolean(item));
+  }, [programs]);
 
   const navItems: { key: NavRoute; label: string; icon: React.ReactNode }[] = [
     { key: "home", label: t(UI_COPY.nav.home, lang), icon: <Home className="w-[18px] h-[18px]" /> },
@@ -339,7 +378,7 @@ export default function App() {
   ];
 
   const activeSlide = UI_COPY.heroSlides[heroIndex];
-  const activeNews = NEWS_ARTICLES[newsIndex];
+  const activeNews = newsArticles[newsIndex] || newsArticles[0] || NEWS_ARTICLES[0];
   const DirectionalChevron = isRtl ? ChevronLeft : ChevronRight;
   const DirectionalArrow = isRtl ? ArrowLeft : ArrowRight;
 
@@ -828,7 +867,7 @@ export default function App() {
                     </div>
                     <div className="shrink-0 flex-1 flex justify-end">
                       <AlgeriaMapSvg
-                        centers={TREATMENT_CENTERS}
+                        centers={centers}
                         compact
                         onSelectCenter={(center) => {
                           setSelectedCenterId(center.id);
@@ -915,7 +954,7 @@ export default function App() {
 
                     <div className="flex items-center justify-between mt-4 pt-2">
                       <div className="flex items-center gap-1.5">
-                        {NEWS_ARTICLES.map((_, idx) => (
+                        {newsArticles.map((_, idx) => (
                           <button
                             key={idx}
                             type="button"
@@ -945,6 +984,7 @@ export default function App() {
 
           {route === "programs" && (
             <ProgramsView
+              programs={programs}
               language={lang}
               activeProgramId={activeProgramId}
               onSelectProgram={setActiveProgramId}
@@ -956,12 +996,12 @@ export default function App() {
           )}
 
           {route === "centers" && (
-            <CentersView language={lang} initialSelectedId={selectedCenterId} />
+            <CentersView language={lang} initialSelectedId={selectedCenterId} centers={centers} />
           )}
 
           {route === "support" && <SupportView language={lang} />}
 
-          {route === "services" && <ServicesView language={lang} />}
+          {route === "services" && <ServicesView language={lang} services={services} />}
 
           {route === "svg-studio" && <EditableSvgStudio language={lang} />}
 
@@ -976,7 +1016,20 @@ export default function App() {
           {route === "help" && <HelpView language={lang} />}
 
           {/* TRUST FOOTER STRIP matching screenshot */}
-          <footer className="relative rounded-[18px] bg-[#E8F2F1] border border-[#D4E4E2] overflow-hidden min-h-[78px] flex items-center mt-2">
+          <footer
+            onClick={(event) => {
+              const now = Date.now();
+              if (now - adminFooterTap.current.lastAt > 1800) {
+                adminFooterTap.current = { count: 1, lastAt: now };
+              } else {
+                adminFooterTap.current = { count: adminFooterTap.current.count + 1, lastAt: now };
+              }
+              if (event.detail >= 3 || adminFooterTap.current.count >= 3) {
+                adminFooterTap.current = { count: 0, lastAt: 0 };
+                setAdminOpen(true);
+              }
+            }}
+            className="relative rounded-[18px] bg-[#E8F2F1] border border-[#D4E4E2] overflow-hidden min-h-[78px] flex items-center mt-2">
             {/* Flowing Algerian Flag Wave on start corner (RIGHT in RTL) */}
             <div className="hidden md:block absolute top-0 bottom-0 start-0 pointer-events-none">
               <FooterAlgerianWave />
@@ -1039,7 +1092,7 @@ export default function App() {
               </button>
             </div>
             <div className="space-y-4">
-              {NEWS_ARTICLES.map((article) => (
+              {newsArticles.map((article) => (
                 <article
                   key={article.id}
                   className="rounded-2xl bg-[#F6FBFA] border border-[#DFECEB] p-4 space-y-1.5"
@@ -1099,6 +1152,27 @@ export default function App() {
           </div>
         </div>
       )}
+
+      <AdminDashboard
+        open={adminOpen}
+        onClose={() => setAdminOpen(false)}
+        language={lang}
+        route={route}
+        content={adminContent}
+        defaults={{
+          programs: INITIAL_PROGRAMS,
+          centers: TREATMENT_CENTERS,
+          services: SERVICES_LIST,
+          news: NEWS_ARTICLES,
+        }}
+        onContentChange={(next) => {
+          setAdminContent(next);
+          setActiveProgramId((current) => next.programs.some((program) => program.id === current)
+            ? current
+            : next.programs[0]?.id || "family");
+          setNewsIndex((current) => Math.min(current, Math.max(0, next.news.length - 1)));
+        }}
+      />
 
       {/* Logout Confirmation Modal */}
       {logoutModalOpen && (
