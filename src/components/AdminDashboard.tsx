@@ -588,7 +588,7 @@ useEffect(() => {
           + ", events: " + (parsed.content.events?.length || 0)
           + ", gallery items: " + (parsed.content.gallery?.length || 0) + ". Continue?";
       if (!window.confirm(summary)) return;
-      if (parsed.version === 2) {
+      if (parsed.version >= 2) {
         const studio = await import("./AdminControlStudio");
         if (!studio.isValidAdminSiteConfig(parsed.siteConfig)
           || !studio.isValidAdminInterfaceCopy(parsed.interfaceCopy)
