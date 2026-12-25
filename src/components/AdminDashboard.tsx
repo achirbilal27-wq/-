@@ -11,7 +11,7 @@ export interface AdminContent {
 }
 
 type CollectionKey = keyof AdminContent;
-type VisualPatch = {
+export type VisualPatch = {
   text?: string;
   src?: string;
   color?: string;
@@ -21,10 +21,9 @@ type VisualPatch = {
   order?: number;
   original?: { text?: string; src?: string; color?: string; fontFamily?: string; translate?: string; order?: string; tagName?: string; className?: string };
 };
-type PatchMap = Record<string, VisualPatch>;
+export type PatchMap = Record<string, VisualPatch>;
 type Selection = { key: string; path: number[]; tag: string; kind: "text" | "image" | "element"; label: string };
 
-const PATCH_STORAGE_KEY = "recovery_dz_admin_visual_patches_v1";
 const COLLECTIONS: { key: CollectionKey; label: string; labelEn: string }[] = [
   { key: "programs", label: "البرامج", labelEn: "Programs" },
   { key: "centers", label: "مراكز العلاج والمرافقة", labelEn: "Care centers" },
@@ -40,16 +39,6 @@ const FONTS = [
   { value: "Inter, sans-serif", label: "Inter" },
   { value: "Georgia, serif", label: "Georgia" },
 ];
-
-function readPatches(): PatchMap {
-  try {
-    const raw = localStorage.getItem(PATCH_STORAGE_KEY);
-    const parsed: unknown = raw ? JSON.parse(raw) : {};
-    return isSafePatchMap(parsed) ? parsed : {};
-  } catch {
-    return {};
-  }
-}
 
 function getElementPath(root: HTMLElement, element: HTMLElement): number[] | null {
   const path: number[] = [];
@@ -201,6 +190,10 @@ function isSafePatchMap(value: unknown): value is PatchMap {
   });
 }
 
+export function isValidVisualPatchMap(value: unknown): value is PatchMap {
+  return isSafePatchMap(value);
+}
+
 function downloadJson(filename: string, value: unknown) {
   const blob = new Blob([JSON.stringify(value, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
@@ -222,6 +215,8 @@ export function AdminDashboard({
   content,
   defaults,
   onContentChange,
+  visualPatches,
+  onVisualPatchesChange,
   cmsStatus = "loading",
   cmsStatusMessage = "",
   onPublish,
@@ -235,6 +230,8 @@ export function AdminDashboard({
   content: AdminContent;
   defaults: AdminContent;
   onContentChange: (next: AdminContent) => void;
+  visualPatches: PatchMap;
+  onVisualPatchesChange: React.Dispatch<React.SetStateAction<PatchMap>>;
   cmsStatus?: "loading" | "saving" | "saved" | "published" | "error";
   cmsStatusMessage?: string;
   onPublish?: () => Promise<boolean>;
@@ -242,7 +239,8 @@ export function AdminDashboard({
 }) {
   const [tab, setTab] = useState<"overview" | "visual" | "content" | "backup">("overview");
   const [mode, setMode] = useState<"browse" | "select" | "drag">("browse");
-  const [patches, setPatches] = useState<PatchMap>(readPatches);
+  const patches = visualPatches;
+  const setPatches = onVisualPatchesChange;
   const [selected, setSelected] = useState<Selection | null>(null);
   const selectedElement = useRef<HTMLElement | null>(null);
   const [draftText, setDraftText] = useState("");
@@ -255,7 +253,7 @@ export function AdminDashboard({
   const [collection, setCollection] = useState<CollectionKey>("programs");
   const [jsonDraft, setJsonDraft] = useState("");
   const [jsonError, setJsonError] = useState("");
-  const [storageWarning, setStorageWarning] = useState(false);
+  
   const [message, setMessage] = useState("");
   const [showPatchList, setShowPatchList] = useState(false);
   const importRef = useRef<HTMLInputElement>(null);
@@ -264,16 +262,7 @@ export function AdminDashboard({
   const isArabic = language === "ar";
   const collectionLabel = useMemo(() => COLLECTIONS.find((item) => item.key === collection)?.label || "", [collection]);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(PATCH_STORAGE_KEY, JSON.stringify(patches));
-      setStorageWarning(false);
-    } catch {
-      setStorageWarning(true);
-    }
-  }, [patches]);
-
-  useEffect(() => {
+useEffect(() => {
     const root = document.getElementById("root");
     if (!root) return;
     Object.entries(patches).forEach(([key, patch]) => {
@@ -452,7 +441,7 @@ export function AdminDashboard({
     selectedElement.current.style.translate = draftX + "px " + draftY + "px";
     selectedElement.current.style.order = String(draftOrder);
     setPatches((prev) => ({ ...prev, [selected.key]: cleaned }));
-    setMessage(isArabic ? "تم حفظ تعديل العنصر محلياً." : "Element changes saved locally.");
+    setMessage(isArabic ? "تم تطبيق التعديل وسيُحفظ ضمن مسودة المنصة." : "Element changes applied to the CMS draft.");
   };
 
   const resetSelected = () => {
@@ -462,9 +451,9 @@ export function AdminDashboard({
     const original = patches[selected.key]?.original;
     if (original && selectedElement.current) {
       restoreElement(selectedElement.current, original);
-      localStorage.setItem(PATCH_STORAGE_KEY, JSON.stringify(next));
+      
     } else {
-      localStorage.setItem(PATCH_STORAGE_KEY, JSON.stringify(next));
+      
       setPatches(next);
       window.location.reload();
       return;
@@ -561,7 +550,7 @@ export function AdminDashboard({
       if (patch.original) restoreElement(element, patch.original);
       else needsReload = true;
     });
-    localStorage.setItem(PATCH_STORAGE_KEY, "{}");
+    
     setPatches({});
     setSelected(null);
     selectedElement.current = null;
@@ -744,7 +733,7 @@ export function AdminDashboard({
                 </div>
               )}
               {message && <p role="status" className="text-sm font-semibold text-[#0d6241]">{message}</p>}
-              {storageWarning && <p role="alert" className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-sm text-amber-900">{isArabic ? "تعذر حفظ بعض تعديلات المظهر بسبب سعة التخزين. صدّر نسخة الإدارة واحذف الصور الكبيرة أو استخدم روابط صور." : "Storage quota exceeded. Export a backup and use smaller or externally hosted images."}</p>}
+              
             </div>
             <footer className="px-4 sm:px-6 py-3 bg-white border-t border-[#dbe8e9] flex items-center justify-between gap-3">
               <span className="text-[11px] text-[#718792]">Recovery DZ · {isArabic ? "إعدادات المنصة الأصلية محفوظة" : "Repository defaults preserved"}</span>
