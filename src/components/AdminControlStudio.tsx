@@ -114,6 +114,7 @@ function compressImage(file: File): Promise<string> {
 
 export function AdminControlStudio({
   language,
+  view,
   siteConfig,
   onSiteConfigChange,
   interfaceCopy,
@@ -122,6 +123,7 @@ export function AdminControlStudio({
   onMediaAssetsChange,
 }: {
   language: Language;
+  view: "settings" | "interface" | "media";
   siteConfig: AdminSiteConfig;
   onSiteConfigChange: (value: AdminSiteConfig) => void;
   interfaceCopy: AdminInterfaceCopy;
@@ -185,6 +187,7 @@ export function AdminControlStudio({
 
   return (
     <div className="space-y-5">
+      {view === "settings" && <>
       <section className="rounded-2xl border border-[#dbe8e9] bg-white p-4 sm:p-5 space-y-4">
         <div className="flex items-center gap-2 text-[#0d6241]">
           <Settings2 className="h-5 w-5" />
@@ -216,6 +219,8 @@ export function AdminControlStudio({
         </div>
       </section>
 
+</>}
+      {view === "interface" && <>
       <section className="rounded-2xl border border-[#dbe8e9] bg-white p-4 sm:p-5 space-y-4">
         <div className="flex items-center gap-2 text-[#0d6241]">
           <Palette className="h-5 w-5" />
@@ -244,6 +249,8 @@ export function AdminControlStudio({
         </button>
       </section>
 
+</>}
+      {view === "media" && <>
       <section className="rounded-2xl border border-[#dbe8e9] bg-white p-4 sm:p-5 space-y-3">
         <div className="flex items-center gap-2 text-[#0d6241]">
           <Settings2 className="h-5 w-5" />
@@ -337,6 +344,7 @@ export function AdminControlStudio({
         </div>
         {mediaAssets.length === 0 && <p className="rounded-xl bg-[#f7fbfc] p-4 text-xs text-[#78909a]">{isArabic ? "لا توجد صور مضافة بعد." : "No media assets added yet."}</p>}
       </section>
+</>}
       {notice && <p role="status" className="rounded-xl bg-[#eef5f5] p-3 text-xs font-semibold text-[#355260]">{notice}</p>}
     </div>
   );
