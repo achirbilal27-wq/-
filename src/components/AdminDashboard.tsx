@@ -222,6 +222,9 @@ export function AdminDashboard({
   content,
   defaults,
   onContentChange,
+  cmsStatus = "loading",
+  cmsStatusMessage = "",
+  onPublish,
 }: {
   open: boolean;
   onClose: () => void;
@@ -231,6 +234,9 @@ export function AdminDashboard({
   content: AdminContent;
   defaults: AdminContent;
   onContentChange: (next: AdminContent) => void;
+  cmsStatus?: "loading" | "saving" | "saved" | "published" | "error";
+  cmsStatusMessage?: string;
+  onPublish?: () => Promise<boolean>;
 }) {
   const [tab, setTab] = useState<"overview" | "visual" | "content" | "backup">("overview");
   const [mode, setMode] = useState<"browse" | "select" | "drag">("browse");
@@ -592,7 +598,28 @@ export function AdminDashboard({
                 <h2 className="text-lg sm:text-xl font-extrabold">{isArabic ? "لوحة التحكم الإدارية" : "Administration dashboard"}</h2>
                 <p className="text-[11px] text-emerald-100 mt-0.5">{isArabic ? "إدارة مستقلة — لا تغيّر الإعدادات الأصلية دون إجراء صريح" : "Separate editor — repository defaults remain untouched until an explicit change."}</p>
               </div>
-              <button type="button" onClick={onClose} className="p-2 rounded-xl bg-white/10 hover:bg-white/20" aria-label="Close admin dashboard"><X className="w-5 h-5" /></button>
+              <div className="flex items-center gap-2 shrink-0">
+                <span
+                  className="hidden sm:inline text-[10px] font-semibold text-emerald-100"
+                  title={cmsStatusMessage || undefined}
+                  aria-live="polite"
+                >
+                  {cmsStatus === "loading" ? (isArabic ? "تحميل السحابة..." : "Cloud loading...")
+                    : cmsStatus === "saving" ? (isArabic ? "حفظ المسودة..." : "Saving draft...")
+                    : cmsStatus === "saved" ? (isArabic ? "المسودة محفوظة" : "Draft saved")
+                    : cmsStatus === "published" ? (isArabic ? "تم النشر" : "Published")
+                    : (isArabic ? "الخادم غير متاح" : "API unavailable")}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => { void onPublish?.(); }}
+                  disabled={!onPublish || cmsStatus === "loading" || cmsStatus === "saving"}
+                  className="px-3 py-2 rounded-xl bg-white text-[#0b5038] text-xs font-extrabold disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {isArabic ? "نشر المحتوى" : "Publish"}
+                </button>
+                <button type="button" onClick={onClose} className="p-2 rounded-xl bg-white/10 hover:bg-white/20" aria-label="Close admin dashboard"><X className="w-5 h-5" /></button>
+              </div>
             </header>
 
             <div className="flex flex-wrap gap-1.5 px-3 sm:px-5 py-3 bg-white border-b border-[#dbe8e9]">
@@ -604,6 +631,12 @@ export function AdminDashboard({
             </div>
 
             <div className="overflow-y-auto p-4 sm:p-6 space-y-5">
+              {cmsStatus === "error" && (
+                <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+                  {cmsStatusMessage || (isArabic ? "تعذر الاتصال بالخادم. تغييرات المحرر لن تُنشر حتى عودة الاتصال." : "The API is unavailable. Editor changes cannot be published until the connection is restored.")}
+                </div>
+              )}
+
               {tab === "overview" && (
                 <>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
