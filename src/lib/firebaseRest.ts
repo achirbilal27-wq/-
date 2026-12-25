@@ -18,6 +18,22 @@ const FIRESTORE_BASE_URL =
   encodeURIComponent(FIREBASE_DATABASE_ID) +
   "/documents";
 
+// Bound Firebase network requests so slow/offline connections cannot leave
+// authentication and the application startup flow waiting indefinitely.
+async function fetchWithTimeout(
+  input: RequestInfo | URL,
+  init: RequestInit = {},
+  timeoutMs = 12_000
+): Promise<Response> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 export interface AuthSession {
   uid: string;
   email: string;
@@ -89,7 +105,7 @@ async function identityRequest(
   endpoint: string,
   body: Record<string, unknown>
 ): Promise<IdentityToolkitResponse> {
-  const response = await fetch(
+  const response = await fetchWithTimeout(
     AUTH_BASE_URL + "/" + endpoint + "?key=" + encodeURIComponent(FIREBASE_API_KEY),
     {
       method: "POST",
@@ -136,7 +152,7 @@ async function firestoreRequest(
     headers.set("Content-Type", "application/json");
   }
 
-  const response = await fetch(FIRESTORE_BASE_URL + "/" + path, {
+  const response = await fetchWithTimeout(FIRESTORE_BASE_URL + "/" + path, {
     ...init,
     headers,
   });
@@ -369,7 +385,7 @@ export async function restoreAuthSession(): Promise<AuthSession | null> {
       grant_type: "refresh_token",
       refresh_token: saved.refreshToken,
     });
-    const response = await fetch(
+    const response = await fetchWithTimeout(
       TOKEN_URL + "?key=" + encodeURIComponent(FIREBASE_API_KEY),
       {
         method: "POST",

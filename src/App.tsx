@@ -1547,6 +1547,12 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
+    // Prevent a stalled Firebase session/admin lookup from keeping the app
+    // permanently on the startup screen. The login gate can render while the
+    // restore operation continues; a valid restored session may still apply.
+    const startupFallback = window.setTimeout(() => {
+      if (active) setAuthReady(true);
+    }, 12_000);
 
     restoreAuthSession()
       .then(async (restoredSession) => {
@@ -1560,11 +1566,13 @@ export default function App() {
         clearAuthSession();
       })
       .finally(() => {
+        window.clearTimeout(startupFallback);
         if (active) setAuthReady(true);
       });
 
     return () => {
       active = false;
+      window.clearTimeout(startupFallback);
     };
   }, []);
 
