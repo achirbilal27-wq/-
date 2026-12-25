@@ -280,7 +280,7 @@ export function AdminDashboard({
       event.preventDefault();
       event.stopPropagation();
       event.stopImmediatePropagation();
-      const key = routeKey(route, path);
+      const key = routeKey(route, language, path);
       const patch = patches[key] || {};
       dragRef.current = {
         element,
