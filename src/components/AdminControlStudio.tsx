@@ -68,8 +68,11 @@ function isLocalized(value: unknown): value is LocalizedText {
 }
 
 function flattenLocalized(value: unknown, path: string[] = []): Array<{ path: string[]; value: LocalizedText }> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+  if (!value || typeof value !== "object") return [];
   if (isLocalized(value)) return [{ path, value }];
+  if (Array.isArray(value)) {
+    return value.flatMap((child, index) => flattenLocalized(child, [...path, String(index)]));
+  }
   return Object.entries(value as Record<string, unknown>).flatMap(([key, child]) =>
     flattenLocalized(child, [...path, key])
   );
@@ -120,7 +123,7 @@ function setNestedValue<T>(source: T, path: string[], value: unknown): T {
   for (let index = 0; index < path.length - 1; index += 1) {
     const key = path[index];
     const next = cursor[key];
-    if (!next || typeof next !== "object" || Array.isArray(next)) return source;
+    if (!next || typeof next !== "object") return source;
     cursor[key] = structuredClone(next);
     cursor = cursor[key] as Record<string, unknown>;
   }
