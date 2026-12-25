@@ -1156,6 +1156,7 @@ export default function App() {
       <AdminDashboard
         open={adminOpen}
         onClose={() => setAdminOpen(false)}
+        onOpen={() => setAdminOpen(true)}
         language={lang}
         route={route}
         content={adminContent}
