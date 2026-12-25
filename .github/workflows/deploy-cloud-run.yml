@@ -48,16 +48,16 @@ jobs:
 
       - name: Deploy API to Cloud Run
         run: |
-          gcloud run deploy "${CLOUD_RUN_SERVICE}" \
-            --source . \
-            --project "${GCP_PROJECT_ID}" \
-            --region "${GCP_REGION}" \
-            --platform managed \
-            --allow-unauthenticated \
-            --port 8080 \
-            --memory 512Mi \
-            --cpu 1 \
-            --min 0 \
-            --max 3 \
-            --timeout 60s \
-            --set-env-vars "NODE_ENV=production,PORT=8080,FIREBASE_PROJECT_ID=${GCP_PROJECT_ID},FIREBASE_DATABASE_ID=${FIREBASE_DATABASE_ID},ALLOWED_ORIGINS=https://achirbil27-wq.github.io,http://localhost:3000"
+          gcloud run deploy "${CLOUD_RUN_SERVICE}" \\
+            --source . \\
+            --project "${GCP_PROJECT_ID}" \\
+            --region "${GCP_REGION}" \\
+            --platform managed \\
+            --allow-unauthenticated \\
+            --port 8080 \\
+            --memory 512Mi \\
+            --cpu 1 \\
+            --min 0 \\
+            --max 3 \\
+            --timeout 60s \\
+            --set-env-vars "NODE_ENV=production,PORT=8080,FIREBASE_PROJECT_ID=${GCP_PROJECT_ID},FIREBASE_DATABASE_ID=${FIREBASE_DATABASE_ID},ALLOWED_ORIGINS=https://achirbil27-wq.github.io"
