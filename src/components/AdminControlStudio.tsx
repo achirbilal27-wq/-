@@ -47,6 +47,13 @@ export const DEFAULT_ADMIN_SITE_CONFIG: AdminSiteConfig = {
   ],
 };
 
+function isSafeMediaSource(source: string): boolean {
+  return source.startsWith("https://") || source.startsWith("http://")
+    || source.startsWith("data:image/png;base64,")
+    || source.startsWith("data:image/jpeg;base64,")
+    || source.startsWith("data:image/webp;base64,");
+}
+
 function isLocalized(value: unknown): value is LocalizedText {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value)
     && typeof (value as LocalizedText).ar === "string"
@@ -71,7 +78,7 @@ export function isValidAdminSiteConfig(value: unknown): value is AdminSiteConfig
     && typeof item.shortCode === "string" && item.shortCode.length <= 16
     && isLocalized(item.tagline)
     && typeof item.heroImage === "string" && item.heroImage.length <= 280000
-    && (item.heroImage === "" || /^https?:\\/\\//i.test(item.heroImage) || /^data:image\\/(png|jpeg|webp);base64,/i.test(item.heroImage))
+    && (item.heroImage === "" || isSafeMediaSource(item.heroImage))
     && Boolean(item.theme) && hex(item.theme.ink) && hex(item.theme.muted)
     && hex(item.theme.subtle) && hex(item.theme.gold) && hex(item.theme.onDark) && hex(item.theme.primary)
     && Array.isArray(item.homeSections) && item.homeSections.length <= 20
@@ -90,7 +97,7 @@ export function isValidAdminMediaAssets(value: unknown): value is AdminMediaAsse
       const item = asset as AdminMediaAsset;
       return typeof item.name === "string" && item.name.length <= 120
         && typeof item.src === "string" && item.src.length <= 280000
-        && (/^https?:\\/\\//i.test(item.src) || /^data:image\\/(png|jpeg|webp);base64,/i.test(item.src));
+        && isSafeMediaSource(item.src);
     });
 }
 
@@ -201,7 +208,7 @@ export function AdminControlStudio({
   };
 
   const addAsset = (src: string, name: string) => {
-    if (!/^https?:\/\//i.test(src) && !/^data:image\/(png|jpeg|webp);base64,/i.test(src)) {
+    if (!isSafeMediaSource(src)) {
       setNotice("أدخل رابط صورة HTTP/HTTPS صالحاً أو ارفع صورة من جهازك.");
       return;
     }
