@@ -107,7 +107,7 @@ function loadAdminContent(): AdminContent {
 
 function unpackRecoveryCmsPayload(value: unknown): { content: unknown; visualPatches: PatchMap; siteConfig: AdminSiteConfig; interfaceCopy: AdminInterfaceCopy; mediaAssets: AdminMediaAsset[] } {
   if (value && typeof value === "object" && !Array.isArray(value) && "content" in value) {
-    const envelope = value as { content?: unknown; visualPatches?: unknown };
+    const envelope = value as { content?: unknown; visualPatches?: unknown; siteConfig?: unknown; interfaceCopy?: unknown; mediaAssets?: unknown };
     return {
       content: envelope.content,
       visualPatches: isValidVisualPatchMap(envelope.visualPatches) ? envelope.visualPatches : {},
