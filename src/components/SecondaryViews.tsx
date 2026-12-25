@@ -28,6 +28,7 @@ import {
   t,
 } from "../data/platformData";
 import {
+  FAQItem,
   Language,
   MoodEntry,
   RecoveryProgram,
@@ -1134,8 +1135,8 @@ export function SettingsView({
 }
 
 /* ==================== HELP VIEW ==================== */
-export function HelpView({ language }: { language: Language }) {
-  const [openFaq, setOpenFaq] = useState<string>(FAQ_ITEMS[0].id);
+export function HelpView({ language, faqs = FAQ_ITEMS }: { language: Language; faqs?: FAQItem[] }) {
+  const [openFaq, setOpenFaq] = useState<string>(faqs[0]?.id || "");
 
   return (
     <div className="max-w-3xl space-y-5 animate-gentle-in">
@@ -1170,7 +1171,7 @@ export function HelpView({ language }: { language: Language }) {
           {language === "ar" ? "الأسئلة الشائعة" : "Frequently Asked Questions"}
         </div>
         <div className="divide-y divide-[#E7F0EF]">
-          {FAQ_ITEMS.map((item) => {
+          {faqs.map((item) => {
             const isOpen = openFaq === item.id;
             return (
               <div key={item.id}>
