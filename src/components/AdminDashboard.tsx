@@ -612,7 +612,7 @@ useEffect(() => {
   };
 
   const restoreContent = () => {
-    if (!window.confirm(isArabic ? "استعادة مجموعات المحتوى إلى بيانات Recovery DZ الأصلية؟" : "Restore Recovery DZ content collections to repository defaults?")) return;
+    if (!window.confirm(isArabic ? "استعادة جميع محتويات وإعدادات Recovery DZ إلى القيم الأصلية؟" : "Restore all Recovery DZ content and site settings to repository defaults?")) return;
     onContentChange(defaults);
     onSiteConfigChange(structuredClone(DEFAULT_ADMIN_SITE_CONFIG));
     onInterfaceCopyChange(structuredClone(UI_COPY));
