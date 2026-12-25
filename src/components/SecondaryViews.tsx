@@ -16,6 +16,7 @@ import {
   Phone,
   Search,
   ShieldCheck,
+  Sparkles,
   Sprout,
   Users,
   Wind,
@@ -27,7 +28,7 @@ import {
   TREATMENT_CENTERS,
   t,
 } from "../data/platformData";
-import { createAppointmentRequest } from "../lib/apiClient";
+import { createAppointmentRequest, createCalmCard } from "../lib/apiClient";
 import {
   FAQItem,
   Language,
@@ -734,12 +735,77 @@ export function CentersView({
 }
 
 /* ==================== SUPPORT VIEW ==================== */
-export function SupportView({ language }: { language: Language }) {
+export function SupportView({
+  language,
+  accessToken,
+  onBrowseCenters,
+}: {
+  language: Language;
+  accessToken: string;
+  onBrowseCenters: () => void;
+}) {
   const [breathingActive, setBreathingActive] = useState(true);
-  const [messageSent, setMessageSent] = useState(false);
+  const [calmTheme, setCalmTheme] = useState<"hope" | "patience" | "new_step" | "self_care">("hope");
+  const [calmCard, setCalmCard] = useState<{ headline: string; subline: string } | null>(null);
+  const [calmLoading, setCalmLoading] = useState(false);
+  const [calmError, setCalmError] = useState("");
 
   return (
     <div className="space-y-5 animate-gentle-in">
+      <section className="surface-card rounded-[20px] p-5 md:p-6 space-y-4">
+        <div className="flex items-center gap-2 text-[#0D6241]">
+          <Sparkles className="w-5 h-5" />
+          <h2 className="font-extrabold">{language === "ar" ? "بطاقة دعم هادئة" : language === "fr" ? "Carte d’encouragement" : "Calm support card"}</h2>
+        </div>
+        <p className="text-xs text-[#4B6472]">
+          {language === "ar"
+            ? "أنشئ رسالة تشجيع عامة دون إدخال معلومات شخصية. لا تُحفظ اختياراتك أو البطاقة في الحساب."
+            : language === "fr"
+            ? "Générez un message d’encouragement général sans saisir d’informations personnelles. Rien n’est enregistré."
+            : "Generate a general encouragement message without entering personal information. Your choice and card are not saved."}
+        </p>
+        <div className="flex flex-col sm:flex-row gap-3">
+          <select
+            value={calmTheme}
+            onChange={(event) => setCalmTheme(event.target.value as typeof calmTheme)}
+            className="flex-1 rounded-xl border border-[#D4E2E4] bg-[#F8FCFD] px-3.5 py-2.5 text-sm"
+          >
+            <option value="hope">{language === "ar" ? "الأمل" : language === "fr" ? "Espoir" : "Hope"}</option>
+            <option value="patience">{language === "ar" ? "الصبر" : language === "fr" ? "Patience" : "Patience"}</option>
+            <option value="new_step">{language === "ar" ? "خطوة جديدة" : language === "fr" ? "Nouveau départ" : "A new step"}</option>
+            <option value="self_care">{language === "ar" ? "العناية بالنفس" : language === "fr" ? "Prendre soin de soi" : "Self-care"}</option>
+          </select>
+          <button
+            type="button"
+            disabled={calmLoading}
+            onClick={async () => {
+              setCalmLoading(true);
+              setCalmError("");
+              try {
+                const result = await createCalmCard(accessToken, calmTheme, language);
+                setCalmCard(result);
+              } catch (error) {
+                setCalmError(error instanceof Error ? error.message : "تعذر إنشاء البطاقة.");
+              } finally {
+                setCalmLoading(false);
+              }
+            }}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0D6241] px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+          >
+            <Sparkles className="w-4 h-4" />
+            {calmLoading ? (language === "ar" ? "جارٍ الإنشاء..." : "Generating...")
+              : (language === "ar" ? "إنشاء بطاقة" : language === "fr" ? "Créer la carte" : "Create card")}
+          </button>
+        </div>
+        {calmError && <p role="alert" className="text-xs text-red-700">{calmError}</p>}
+        {calmCard && (
+          <div className="rounded-2xl border border-[#C6E5D2] bg-[#E6F4EC] p-5 text-center space-y-2">
+            <p className="font-extrabold text-lg text-[#0D6241]">{calmCard.headline}</p>
+            <p className="text-sm leading-relaxed text-[#355260]">{calmCard.subline}</p>
+          </div>
+        )}
+      </section>
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Guided Breathing Exercise */}
         <div className="lg:col-span-5 surface-card rounded-[20px] p-6 flex flex-col items-center text-center">
@@ -804,104 +870,43 @@ export function SupportView({ language }: { language: Language }) {
           </button>
         </div>
 
-        {/* Confidential Counselor Contact Form */}
+        {/* Consent-based appointment path */}
         <div className="lg:col-span-7 surface-card rounded-[20px] overflow-hidden">
           <div className="bg-[#0D6241] text-white px-6 py-3.5 flex items-center gap-2 font-bold text-sm">
             <Heart className="w-4 h-4" />
             <span>
               {language === "ar"
-                ? "تواصل مع أخصائي نفسي"
+                ? "التواصل مع فريق المرافقة"
                 : language === "fr"
-                ? "Contacter un psychologue"
-                : "Speak With a Specialist"}
+                ? "Contacter l’équipe d’accompagnement"
+                : "Contact the care team"}
             </span>
           </div>
-          <div className="p-6">
-            {messageSent ? (
-              <div className="rounded-xl bg-[#E6F4EC] border border-[#C6E6D2] p-6 text-center space-y-2">
-                <CheckCircle2 className="w-9 h-9 text-[#17904B] mx-auto" />
-                <h3 className="font-bold text-[#0D6241]">
-                  {language === "ar"
-                    ? "تم استلام رسالتك السرية"
-                    : language === "fr"
-                    ? "Votre message confidentiel est envoyé"
-                    : "Your confidential note was received"}
-                </h3>
-                <p className="text-sm text-[#355260]">
-                  {language === "ar"
-                    ? "يتواصل معك فريق المرافقة خلال ساعات العمل الرسمية."
-                    : "A care specialist responds during office hours."}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setMessageSent(false)}
-                  className="mt-2 px-4 py-2 rounded-xl bg-white border border-[#BFDDCF] text-sm font-semibold text-[#0D6241] cursor-pointer"
-                >
-                  {language === "ar" ? "إرسال رسالة جديدة" : "Send another"}
-                </button>
-              </div>
-            ) : (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  setMessageSent(true);
-                }}
-                className="space-y-4"
-              >
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div>
-                    <label className="block text-xs font-semibold text-[#4B6472] mb-1.5">
-                      {language === "ar" ? "الاسم أو اللقب" : "Name or alias"}
-                    </label>
-                    <input
-                      required
-                      type="text"
-                      className="w-full rounded-xl border border-[#D4E2E4] bg-[#F8FCFD] px-3.5 py-2.5 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[#4B6472] mb-1.5">
-                      {language === "ar" ? "نوع الدعم المطلوب" : "Support topic"}
-                    </label>
-                    <select className="w-full rounded-xl border border-[#D4E2E4] bg-[#F8FCFD] px-3.5 py-2.5 text-sm">
-                      <option>
-                        {language === "ar" ? "استماع ودعم فردي" : "Individual counseling"}
-                      </option>
-                      <option>
-                        {language === "ar" ? "إرشاد أسري" : "Family guidance"}
-                      </option>
-                      <option>
-                        {language === "ar" ? "الوقاية من الانتكاسة" : "Relapse prevention"}
-                      </option>
-                    </select>
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#4B6472] mb-1.5">
-                    {language === "ar" ? "رسالتك (سرية تماماً)" : "Your message (confidential)"}
-                  </label>
-                  <textarea
-                    required
-                    rows={4}
-                    className="w-full rounded-xl border border-[#D4E2E4] bg-[#F8FCFD] px-3.5 py-2.5 text-sm resize-none"
-                  />
-                </div>
-                <div className="flex items-center justify-between gap-3 flex-wrap">
-                  <span className="inline-flex items-center gap-1.5 text-xs text-[#4B6472]">
-                    <Lock className="w-3.5 h-3.5 text-[#0D6241]" />
-                    {language === "ar"
-                      ? "محمي بسرية طبية كاملة"
-                      : "Protected with strict confidentiality"}
-                  </span>
-                  <button
-                    type="submit"
-                    className="px-6 py-2.5 rounded-xl bg-[#17904B] hover:bg-[#12783E] text-white text-sm font-semibold cursor-pointer"
-                  >
-                    {language === "ar" ? "إرسال الطلب" : "Send Request"}
-                  </button>
-                </div>
-              </form>
-            )}
+          <div className="p-6 space-y-4">
+            <p className="text-sm leading-relaxed text-[#355260]">
+              {language === "ar"
+                ? "لإرسال طلب تواصل حقيقي، اختر مركزاً من الدليل واملأ نموذج الموعد بموافقتك. لا نرسل مذكراتك أو نصوصك الشخصية عبر هذا القسم."
+                : language === "fr"
+                ? "Pour envoyer une vraie demande, choisissez un centre et utilisez le formulaire de rendez-vous avec votre consentement. Vos notes privées ne sont pas transmises."
+                : "To send a real request, choose a centre and use the appointment form with your consent. Private journal entries are not sent from this section."}
+            </p>
+            <div className="rounded-xl bg-[#F2F8F6] border border-[#DCE8E7] p-4 flex items-start gap-3">
+              <Lock className="w-5 h-5 text-[#0D6241] shrink-0" />
+              <p className="text-xs leading-relaxed text-[#4B6472]">
+                {language === "ar"
+                  ? "يُطلب الاسم المستعار ورقم التواصل فقط، ولا يُرسل الطلب إلا بعد موافقتك الصريحة."
+                  : language === "fr"
+                  ? "Seuls un pseudonyme et un numéro de contact sont demandés, après votre accord explicite."
+                  : "Only an alias and contact number are requested, and the request is sent only after your explicit consent."}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onBrowseCenters}
+              className="w-full px-6 py-3 rounded-xl bg-[#17904B] hover:bg-[#12783E] text-white text-sm font-semibold cursor-pointer"
+            >
+              {language === "ar" ? "استعراض المراكز وطلب موعد" : language === "fr" ? "Voir les centres et demander un rendez-vous" : "Browse centres and request a visit"}
+            </button>
           </div>
         </div>
       </div>
