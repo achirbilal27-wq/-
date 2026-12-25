@@ -31,6 +31,21 @@ jobs:
         with:
           node-version: 22
 
+      - name: Validate Google Cloud authentication secrets
+        shell: bash
+        env:
+          WIF_PROVIDER: ${{ secrets.WIF_PROVIDER }}
+          WIF_SERVICE_ACCOUNT: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+        run: |
+          if [[ -z "${WIF_PROVIDER//[[:space:]]/}" ]]; then
+            echo "::error::Missing environment secret WIF_PROVIDER in GitHub environment firebase-production. Configure the Google Workload Identity Provider resource name."
+            exit 1
+          fi
+          if [[ -z "${WIF_SERVICE_ACCOUNT//[[:space:]]/}" ]]; then
+            echo "::error::Missing environment secret WIF_SERVICE_ACCOUNT in GitHub environment firebase-production. Configure the Google service account email."
+            exit 1
+          fi
+
       - name: Authenticate to Google Cloud using Workload Identity Federation
         uses: google-github-actions/auth@v2
         with:
