@@ -490,9 +490,10 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
       const restored = await restoreRecoveryCmsVersion(session, versionId, cmsRevisionRef.current);
       const snapshot = await loadRecoveryCmsState(session, "draft");
       const payload = unpackRecoveryCmsPayload(snapshot.payload);
-      if (!isValidAdminContent(payload.content)) return false;
+      const normalizedContent = normalizeAdminContent(payload.content);
+      if (!normalizedContent) return false;
       cmsEditVersionRef.current += 1;
-      setAdminContent(payload.content);
+      setAdminContent(normalizedContent);
       setVisualPatches(payload.visualPatches);
       setSiteConfig(payload.siteConfig);
       setInterfaceCopy(payload.interfaceCopy);
@@ -1632,7 +1633,9 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
         onManageAppointments={() => setAdminWorkflowOpen(true)}
         onContentChange={(next) => {
           cmsEditVersionRef.current += 1;
-          setAdminContent(next);
+          const normalizedContent = normalizeAdminContent(next);
+          if (!normalizedContent) return;
+          setAdminContent(normalizedContent);
           setCmsDirty(true);
           setActiveProgramId((current) => next.programs.some((program) => program.id === current)
             ? current
