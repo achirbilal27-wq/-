@@ -234,7 +234,14 @@ export default function App() {
     () => programs.reduce((acc, p) => acc + p.modules.length, 0),
     [programs]
   );
-  const progressPercent = Math.round((completedModules.length / totalModules) * 100);
+  const validModuleIds = useMemo(
+    () => new Set(programs.flatMap((program) => program.modules.map((module) => module.id))),
+    [programs]
+  );
+  const completedModuleCount = completedModules.filter((id) => validModuleIds.has(id)).length;
+  const progressPercent = totalModules > 0
+    ? Math.min(100, Math.round((completedModuleCount / totalModules) * 100))
+    : 0;
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   const toggleModule = (moduleId: string) => {
@@ -333,8 +340,12 @@ export default function App() {
 
   // Display order in RTL: life (rightmost) -> mental -> relapse -> family (leftmost next to 70% ring)
   const orderedDashboardPrograms = useMemo(() => {
-    const order: RecoveryProgram["id"][] = ["life", "mental", "relapse", "family"];
-    return order.map((id) => programs.find((p) => p.id === id)).filter((item): item is RecoveryProgram => Boolean(item));
+    const order = ["life", "mental", "relapse", "family"];
+    const preferred = order
+      .map((id) => programs.find((program) => program.id === id))
+      .filter((item): item is RecoveryProgram => Boolean(item));
+    const additional = programs.filter((program) => !order.includes(program.id));
+    return [...preferred, ...additional];
   }, [programs]);
 
   const navItems: { key: NavRoute; label: string; icon: React.ReactNode }[] = [
@@ -475,9 +486,9 @@ export default function App() {
   );
 
   // Module checklist status derived live from completedModules count
-  const step1Done = completedModules.length >= 2;
-  const step2Done = completedModules.length >= 5;
-  const step3Done = completedModules.length >= 9;
+  const step1Done = completedModuleCount >= 2;
+  const step2Done = completedModuleCount >= 5;
+  const step3Done = completedModuleCount >= 9;
 
   return (
     <div className="min-h-screen flex bg-transparent text-[#0C2B3C]">
