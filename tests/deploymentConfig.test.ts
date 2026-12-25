@@ -26,6 +26,11 @@ test("GitHub Pages deployment is triggered from the current default branch", () 
   assert.ok(workflow.includes("- ROFIA"), "Pages workflow must trigger on ROFIA");
 });
 
+test("Quality checks are enabled for pull requests targeting the default branch", () => {
+  const qualityWorkflow = read("../.github/workflows/quality.yml");
+  assert.ok(qualityWorkflow.includes("- ROFIA"), "Quality workflow must include ROFIA");
+});
+
 test("Vite uses the repository project-site path for production GitHub Pages builds", () => {
   const viteConfig = read("../vite.config.ts");
   assert.ok(
