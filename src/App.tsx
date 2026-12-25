@@ -162,6 +162,8 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
   const [cmsStatus, setCmsStatus] = useState<"loading" | "saving" | "saved" | "published" | "error">("loading");
   const [cmsStatusMessage, setCmsStatusMessage] = useState("");
   const [cmsRevision, setCmsRevision] = useState(0);
+  const cmsRevisionRef = useRef(0);
+  const cmsEditVersionRef = useRef(0);
   const adminFooterTap = useRef({ count: 0, lastAt: 0 });
   const programs = adminContent.programs;
   const centers = adminContent.centers;
@@ -301,20 +303,23 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
 
     const loadContent = async () => {
       try {
-        let result = isAdmin
+        const draftOrPublished = isAdmin
           ? await loadCmsDraft(session.idToken)
           : await loadPublishedCms(session.idToken);
+        let content = draftOrPublished.content;
+        const draftRevision = isAdmin ? draftOrPublished.revision || 0 : 0;
 
-        if (isAdmin && !isValidAdminContent(result.content)) {
+        if (!isValidAdminContent(content)) {
           const published = await loadPublishedCms(session.idToken);
-          if (isValidAdminContent(published.content)) result = published;
+          if (isValidAdminContent(published.content)) content = published.content;
         }
 
         if (!active) return;
-        if (isValidAdminContent(result.content)) {
-          setAdminContent(result.content);
+        if (isValidAdminContent(content)) {
+          setAdminContent(content);
         }
-        setCmsRevision(result.revision || 0);
+        cmsRevisionRef.current = draftRevision;
+        setCmsRevision(draftRevision);
         setCmsStatus("saved");
         setCmsStatusMessage("");
       } catch (error) {
@@ -338,12 +343,15 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
     if (!cmsLoadReady || !isAdmin || !cmsDirty) return;
     let active = true;
     setCmsStatus("saving");
+    const editVersion = cmsEditVersionRef.current;
+    const expectedRevision = cmsRevisionRef.current;
     const timer = window.setTimeout(() => {
-      saveCmsDraft(session.idToken, adminContent)
+      saveCmsDraft(session.idToken, adminContent, expectedRevision)
         .then((result) => {
           if (!active) return;
+          cmsRevisionRef.current = result.revision;
           setCmsRevision(result.revision);
-          setCmsDirty(false);
+          if (editVersion === cmsEditVersionRef.current) setCmsDirty(false);
           setCmsStatus("saved");
           setCmsStatusMessage("");
         })
@@ -365,7 +373,8 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
     if (!isAdmin || !cmsLoadReady) return false;
     try {
       if (cmsDirty) {
-        const saved = await saveCmsDraft(session.idToken, adminContent);
+        const saved = await saveCmsDraft(session.idToken, adminContent, cmsRevisionRef.current);
+        cmsRevisionRef.current = saved.revision;
         setCmsRevision(saved.revision);
         setCmsDirty(false);
       }
@@ -1451,6 +1460,7 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
         onPublish={handlePublishCms}
         onManageAppointments={() => setAdminWorkflowOpen(true)}
         onContentChange={(next) => {
+          cmsEditVersionRef.current += 1;
           setAdminContent(next);
           setCmsDirty(true);
           setActiveProgramId((current) => next.programs.some((program) => program.id === current)
