@@ -66,7 +66,8 @@ import {
   SupportView,
 } from "./components/SecondaryViews";
 import { EditableSvgStudio } from "./components/EditableSvgStudio";
-import { AdminDashboard, isValidAdminContent } from "./components/AdminDashboard";
+import { AdminDashboard, isValidAdminContent, isValidVisualPatchMap } from "./components/AdminDashboard";
+import type { PatchMap } from "./components/AdminDashboard";
 import { AdminAppointmentsPanel } from "./components/AdminAppointmentsPanel";
 import { SpecialistInbox } from "./components/SpecialistInbox";
 import type { AdminContent } from "./components/AdminDashboard";
@@ -77,13 +78,12 @@ import {
   loadModuleProgress,
   restoreAuthSession,
   syncModuleProgress,
+  loadRecoveryCmsState,
+  saveRecoveryCmsDraft,
+  publishRecoveryCmsDraft,
 } from "./lib/firebaseRest";
 import type { AuthSession } from "./lib/firebaseRest";
 import {
-  loadCmsDraft,
-  loadPublishedCms,
-  publishCmsDraft,
-  saveCmsDraft,
   loadCurrentRole,
 } from "./lib/apiClient";
 
@@ -99,6 +99,17 @@ function loadAdminContent(): AdminContent {
     news: structuredClone(NEWS_ARTICLES),
     faqs: structuredClone(FAQ_ITEMS),
   };
+}
+
+function unpackRecoveryCmsPayload(value: unknown): { content: unknown; visualPatches: PatchMap } {
+  if (value && typeof value === "object" && !Array.isArray(value) && "content" in value) {
+    const envelope = value as { content?: unknown; visualPatches?: unknown };
+    return {
+      content: envelope.content,
+      visualPatches: isValidVisualPatchMap(envelope.visualPatches) ? envelope.visualPatches : {},
+    };
+  }
+  return { content: value, visualPatches: {} };
 }
 const DEFAULT_PREFS: UserPreferences = {
   displayName: "",
@@ -155,6 +166,7 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
   const [adminContent, setAdminContent] = useState<AdminContent>(loadAdminContent);
+  const [visualPatches, setVisualPatches] = useState<PatchMap>({});
   const [adminWorkflowOpen, setAdminWorkflowOpen] = useState(false);
   const [accountRole, setAccountRole] = useState<"recovering" | "family" | "specialist" | "admin">(isAdmin ? "admin" : "recovering");
   const [cmsLoadReady, setCmsLoadReady] = useState(false);
@@ -303,22 +315,23 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
 
     const loadContent = async () => {
       try {
-        const draftOrPublished = isAdmin
-          ? await loadCmsDraft(session.idToken)
-          : await loadPublishedCms(session.idToken);
-        const hasValidDraft = isAdmin && isValidAdminContent(draftOrPublished.content);
-        let content = draftOrPublished.content;
-        const draftRevision = isAdmin ? draftOrPublished.revision || 0 : 0;
+        const storedState = await loadRecoveryCmsState(session, isAdmin ? "draft" : "published");
+        const storedPayload = unpackRecoveryCmsPayload(storedState.payload);
+        const hasValidDraft = isAdmin && isValidAdminContent(storedPayload.content);
+        let resolvedPayload = storedPayload;
+        const draftRevision = isAdmin ? storedState.revision : 0;
 
-        if (!isValidAdminContent(content)) {
-          const published = await loadPublishedCms(session.idToken);
-          if (isValidAdminContent(published.content)) content = published.content;
+        if (!isValidAdminContent(resolvedPayload.content)) {
+          const published = await loadRecoveryCmsState(session, "published");
+          const publishedPayload = unpackRecoveryCmsPayload(published.payload);
+          if (isValidAdminContent(publishedPayload.content)) resolvedPayload = publishedPayload;
         }
 
         if (!active) return;
-        if (isValidAdminContent(content)) {
-          setAdminContent(content);
+        if (isValidAdminContent(resolvedPayload.content)) {
+          setAdminContent(resolvedPayload.content);
         }
+        setVisualPatches(resolvedPayload.visualPatches);
         cmsRevisionRef.current = draftRevision;
         setCmsRevision(draftRevision);
         if (isAdmin && !hasValidDraft) {
@@ -352,7 +365,7 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
     const editVersion = cmsEditVersionRef.current;
     const expectedRevision = cmsRevisionRef.current;
     const timer = window.setTimeout(() => {
-      saveCmsDraft(session.idToken, adminContent, expectedRevision)
+      saveRecoveryCmsDraft(session, { schemaVersion: 2, content: adminContent, visualPatches }, adminContent.centers.map((center) => center.id), expectedRevision)
         .then((result) => {
           if (!active) return;
           cmsRevisionRef.current = result.revision;
@@ -373,18 +386,18 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
       active = false;
       window.clearTimeout(timer);
     };
-  }, [adminContent, cmsDirty, cmsLoadReady, isAdmin, session.idToken]);
+  }, [adminContent, visualPatches, cmsDirty, cmsLoadReady, isAdmin, session.uid, session.idToken]);
 
   const handlePublishCms = async (): Promise<boolean> => {
     if (!isAdmin || !cmsLoadReady) return false;
     try {
       if (cmsDirty) {
-        const saved = await saveCmsDraft(session.idToken, adminContent, cmsRevisionRef.current);
+        const saved = await saveRecoveryCmsDraft(session, { schemaVersion: 2, content: adminContent, visualPatches }, adminContent.centers.map((center) => center.id), cmsRevisionRef.current);
         cmsRevisionRef.current = saved.revision;
         setCmsRevision(saved.revision);
         setCmsDirty(false);
       }
-      const result = await publishCmsDraft(session.idToken);
+      const result = await publishRecoveryCmsDraft(session);
       setCmsRevision(result.revision);
       setCmsStatus("published");
       setCmsStatusMessage("");
@@ -1460,6 +1473,12 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
         language={lang}
         route={route}
         content={adminContent}
+        visualPatches={visualPatches}
+        onVisualPatchesChange={(next) => {
+          cmsEditVersionRef.current += 1;
+          setVisualPatches(next);
+          setCmsDirty(true);
+        }}
         defaults={{
           programs: INITIAL_PROGRAMS,
           centers: TREATMENT_CENTERS,
