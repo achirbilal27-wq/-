@@ -33,7 +33,9 @@ jobs:
       - name: Unit tests
         run: bun run test
       - name: Validate Firebase configuration
-        run: node -e "for (const file of ['firebase.json', 'firestore.indexes.json']) JSON.parse(require('node:fs').readFileSync(file, 'utf8'))"
+        run: node -e "JSON.parse(require('node:fs').readFileSync('firebase.json', 'utf8'))"
+      - name: Compile Firestore rules with emulator
+        run: npx --yes firebase-tools@14 emulators:exec --only firestore --project demo-recovery-dz "node -e \"process.exit(0)\""
       - name: Production build
         run: bun run build
       - name: Build API container
