@@ -6,8 +6,9 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
-    // GitHub Pages serves this repository at /-/; use root locally.
-    base: process.env.GITHUB_ACTIONS === 'true' ? '/-/' : '/',
+    // This repository is published as a GitHub Pages project site at
+    // https://achirbilal27-wq.github.io/ROFYA-DOC/. Keep root for local dev.
+    base: process.env.GITHUB_ACTIONS === 'true' ? '/ROFYA-DOC/' : '/',
     plugins: [
       react(),
       tailwindcss(),
