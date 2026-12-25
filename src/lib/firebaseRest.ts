@@ -298,11 +298,7 @@ export async function signInWithEmail(
   }
 
   const session = makeSession(result, email);
-  try {
-    await ensureUserProfile(session, consentGranted);
-  } catch (error) {
-    console.warn("Recovery DZ profile bootstrap failed:", error);
-  }
+  await ensureUserProfile(session, consentGranted);
   storeSession(session);
   return session;
 }
@@ -389,9 +385,10 @@ export async function getAdminAccess(session: AuthSession): Promise<boolean> {
       {},
       true
     );
-    const role = (cmsRole?.fields?.role as { stringValue?: string } | undefined)
-      ?.stringValue;
-    return role === "admin";
+    const cmsFields = cmsRole?.fields as
+      | Record<string, { stringValue?: string }>
+      | undefined;
+    return cmsFields?.role?.stringValue === "admin";
   } catch {
     return false;
   }
