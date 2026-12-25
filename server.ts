@@ -1,7 +1,7 @@
 import "dotenv/config";
 import express from "express";
 import type { NextFunction, Request, Response } from "express";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 import { GoogleGenAI } from "@google/genai";
@@ -373,9 +373,18 @@ export function createApp() {
       next();
       return;
     }
-    const key = req.ip || req.socket.remoteAddress || "unknown";
+    const token = bearerToken(req);
+    const tokenFingerprint = token
+      ? createHash("sha256").update(token).digest("hex").slice(0, 16)
+      : "anonymous";
+    const key = (req.ip || req.socket.remoteAddress || "unknown") + ":" + tokenFingerprint;
     const now = Date.now();
     const bucket = rateBuckets.get(key);
+    if (rateBuckets.size > 10000) {
+      for (const [entryKey, entry] of rateBuckets) {
+        if (entry.resetAt <= now) rateBuckets.delete(entryKey);
+      }
+    }
     if (!bucket || bucket.resetAt <= now) {
       rateBuckets.set(key, { count: 1, resetAt: now + 60_000 });
       next();
