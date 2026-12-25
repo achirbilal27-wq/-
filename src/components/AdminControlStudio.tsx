@@ -319,7 +319,7 @@ export function AdminControlStudio({
         <button type="button" onClick={() => onSiteConfigChange({ ...siteConfig, homeSections: structuredClone(DEFAULT_ADMIN_SITE_CONFIG.homeSections) })} className="rounded-xl bg-[#eef5f5] px-4 py-2 text-xs font-bold text-[#355260]">
           {isArabic ? "الترتيب الافتراضي" : "Default order"}
         </button>
-        <p className="text-[11px] text-[#78909a]">{isArabic ? "سيتم تفعيل إعادة ترتيب الأقسام في الواجهة بعد ربط كل قسم بمخطط العرض الديناميكي." : "Section visibility and order are stored in the CMS; dynamic rendering is the next integration step."}</p>
+        <p className="text-[11px] text-[#78909a]">{isArabic ? "يُطبّق ترتيب الأقسام وإظهارها أو إخفاؤها على الصفحة الرئيسية مباشرة بعد حفظ المسودة ونشرها." : "Section order and visibility are applied to the homepage after the CMS draft is published."}</p>
       </section>
 
       <section className="rounded-2xl border border-[#dbe8e9] bg-white p-4 sm:p-5 space-y-4">
