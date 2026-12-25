@@ -200,7 +200,7 @@ export function AdminControlStudio({
   const updateTranslation = (path: string[], locale: keyof LocalizedText, nextValue: string) => {
     const row = translations.find((item) => item.path.join(".") === path.join("."));
     if (!row) return;
-    onInterfaceCopyChange(setNestedValue(interfaceCopy, path, { ...row.value, [locale]: nextValue }));
+    onInterfaceCopyChange(setNestedValue(interfaceCopy, path, { ...row.value, [locale]: nextValue.slice(0, 5000) }));
   };
 
   const updateTheme = (key: keyof AdminSiteConfig["theme"], value: string) => {
@@ -214,6 +214,11 @@ export function AdminControlStudio({
     }
     if (src.length > 280000) {
       setNotice("حجم الصورة يتجاوز الحد المسموح لمكتبة الوسائط.");
+      return;
+    }
+    const currentSize = mediaAssets.reduce((total, asset) => total + asset.src.length, 0);
+    if (currentSize + src.length > 420000) {
+      setNotice("مكتبة الوسائط وصلت إلى حد الحجم الآمن للمزامنة. استخدم روابط صور خارجية أو أزل ملفات كبيرة.");
       return;
     }
     const id = "media_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 7);
@@ -251,13 +256,14 @@ export function AdminControlStudio({
           {(["ar", "fr", "en"] as const).map((locale) => (
             <label key={locale} className="space-y-1 text-xs font-bold text-[#355260]">
               {isArabic ? "الشعار النصي" : "Tagline"} · {locale.toUpperCase()}
-              <input value={siteConfig.tagline[locale]} onChange={(e) => onSiteConfigChange({ ...siteConfig, tagline: { ...siteConfig.tagline, [locale]: e.target.value } })} className="w-full rounded-xl border border-[#ccdcde] px-3 py-2.5 text-sm" />
+              <input value={siteConfig.tagline[locale]} onChange={(e) => onSiteConfigChange({ ...siteConfig, tagline: { ...siteConfig.tagline, [locale]: e.target.value.slice(0, 240) } })} className="w-full rounded-xl border border-[#ccdcde] px-3 py-2.5 text-sm" />
             </label>
           ))}
         </div>
         <label className="block space-y-1 text-xs font-bold text-[#355260]">
           {isArabic ? "رابط صورة الواجهة الرئيسية" : "Homepage hero image URL"}
-          <input value={siteConfig.heroImage} onChange={(e) => onSiteConfigChange({ ...siteConfig, heroImage: e.target.value })} placeholder="https://..." dir="ltr" className="w-full rounded-xl border border-[#ccdcde] px-3 py-2.5 text-sm font-mono" />
+          <input value={siteConfig.heroImage} readOnly placeholder="https://..." dir="ltr" className="w-full rounded-xl border border-[#ccdcde] bg-[#f7fbfc] px-3 py-2.5 text-sm font-mono" />
+          <p className="text-[11px] text-[#78909a]">{isArabic ? "لتغيير الصورة، أضف رابطها أو ارفعها من تبويب مكتبة الوسائط ثم اختر تعيين صورة الواجهة." : "To change this image, add or upload it in Media Library and choose Set as hero."}</p>
         </label>
         <div className="flex flex-wrap items-center gap-3">
           {siteConfig.heroImage && <img src={siteConfig.heroImage} alt="Hero preview" className="h-20 w-36 rounded-xl border border-[#dbe8e9] object-cover" />}
@@ -285,7 +291,7 @@ export function AdminControlStudio({
               <span>{label}</span>
               <div className="flex items-center gap-2">
                 <input type="color" value={siteConfig.theme[key]} onChange={(e) => updateTheme(key, e.target.value)} className="h-9 w-12 rounded border border-[#ccdcde]" />
-                <input value={siteConfig.theme[key]} onChange={(e) => updateTheme(key, e.target.value)} className="min-w-0 flex-1 rounded-lg border border-[#ccdcde] px-2 py-2 font-mono text-xs" dir="ltr" />
+                <span className="min-w-0 flex-1 font-mono text-xs" dir="ltr">{siteConfig.theme[key]}</span>
               </div>
             </label>
           ))}
