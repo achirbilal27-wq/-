@@ -39,20 +39,20 @@ jobs:
       - name: Authenticate to Google Cloud with Workload Identity Federation
         uses: google-github-actions/auth@v2
         with:
-          workload_identity_provider: \${{ secrets.WIF_PROVIDER }}
-          service_account: \${{ secrets.WIF_SERVICE_ACCOUNT }}
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
 
       - name: Set up Google Cloud SDK
         uses: google-github-actions/setup-gcloud@v2
         with:
-          project_id: \${{ env.GCP_PROJECT_ID }}
+          project_id: ${{ env.GCP_PROJECT_ID }}
 
       - name: Deploy API to Cloud Run
         run: |
-          gcloud run deploy "\${CLOUD_RUN_SERVICE}" \
+          gcloud run deploy "$CLOUD_RUN_SERVICE" \
             --source . \
-            --project "\${GCP_PROJECT_ID}" \
-            --region "\${GCP_REGION}" \
+            --project "$GCP_PROJECT_ID" \
+            --region "$GCP_REGION" \
             --platform managed \
             --allow-unauthenticated \
             --port 8080 \
@@ -61,21 +61,21 @@ jobs:
             --min 0 \
             --max 3 \
             --timeout 60s \
-            --set-env-vars "NODE_ENV=production,PORT=8080,FIREBASE_PROJECT_ID=\${GCP_PROJECT_ID},FIREBASE_DATABASE_ID=\${FIREBASE_DATABASE_ID},ALLOWED_ORIGINS=https://achirbil27-wq.github.io"
+            --set-env-vars "NODE_ENV=production,PORT=8080,FIREBASE_PROJECT_ID=$GCP_PROJECT_ID,FIREBASE_DATABASE_ID=$FIREBASE_DATABASE_ID,ALLOWED_ORIGINS=https://achirbil27-wq.github.io"
 
       - name: Publish the deployed API URL to GitHub Pages
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          SERVICE_URL="$(gcloud run services describe "\${CLOUD_RUN_SERVICE}" \
-            --project "\${GCP_PROJECT_ID}" \
-            --region "\${GCP_REGION}" \
+          SERVICE_URL="$(gcloud run services describe "$CLOUD_RUN_SERVICE" \
+            --project "$GCP_PROJECT_ID" \
+            --region "$GCP_REGION" \
             --format='value(status.url)')"
-          test -n "\${SERVICE_URL}"
-          gh variable set VITE_API_BASE_URL --body "\${SERVICE_URL}" --repo "\${GITHUB_REPOSITORY}"
+          test -n "$SERVICE_URL"
+          gh variable set VITE_API_BASE_URL --body "$SERVICE_URL" --repo "$GITHUB_REPOSITORY"
           echo "Cloud Run API URL saved as repository variable VITE_API_BASE_URL."
 
       - name: Redeploy the frontend on GitHub Pages
         env:
-          GH_TOKEN: \${{ github.token }}
-        run: gh workflow run deploy-pages.yml --ref main --repo "\${GITHUB_REPOSITORY}"
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy-pages.yml --ref main --repo "$GITHUB_REPOSITORY"
