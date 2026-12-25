@@ -53,6 +53,7 @@ export function ProgramsView({
   onToggleModule,
   moodEntries,
   onAddMoodEntry,
+  programs = INITIAL_PROGRAMS,
 }: {
   language: Language;
   activeProgramId: RecoveryProgram["id"];
@@ -61,15 +62,16 @@ export function ProgramsView({
   onToggleModule: (moduleId: string) => void;
   moodEntries: MoodEntry[];
   onAddMoodEntry: (mood: MoodEntry["mood"], note: string) => void;
+  programs?: RecoveryProgram[];
 }) {
   const [selectedMood, setSelectedMood] = useState<MoodEntry["mood"]>("hopeful");
   const [moodNote, setMoodNote] = useState("");
   const [savedNotice, setSavedNotice] = useState(false);
 
   const activeProgram =
-    INITIAL_PROGRAMS.find((p) => p.id === activeProgramId) || INITIAL_PROGRAMS[0];
+    programs.find((p) => p.id === activeProgramId) || INITIAL_PROGRAMS[0];
 
-  const totalModules = INITIAL_PROGRAMS.reduce((sum, p) => sum + p.modules.length, 0);
+  const totalModules = programs.reduce((sum, p) => sum + p.modules.length, 0);
   const overallPercent = Math.round((completedModules.length / totalModules) * 100);
   const programDone = activeProgram.modules.filter((m) =>
     completedModules.includes(m.id)
@@ -117,7 +119,7 @@ export function ProgramsView({
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          {INITIAL_PROGRAMS.map((prog) => {
+          {programs.map((prog) => {
             const isActive = prog.id === activeProgram.id;
             return (
               <button
@@ -343,9 +345,11 @@ export function ProgramsView({
 export function CentersView({
   language,
   initialSelectedId,
+  centers = TREATMENT_CENTERS,
 }: {
   language: Language;
   initialSelectedId?: string | null;
+  centers?: TreatmentCenter[];
 }) {
   const [query, setQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<"all" | TreatmentCenter["type"]>("all");
@@ -356,7 +360,7 @@ export function CentersView({
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return TREATMENT_CENTERS.filter((c) => {
+    return centers.filter((c) => {
       if (typeFilter !== "all" && c.type !== typeFilter) return false;
       if (!q) return true;
       return (
@@ -466,7 +470,7 @@ export function CentersView({
             )}
           </div>
           <AlgeriaMapSvg
-            centers={TREATMENT_CENTERS}
+            centers={centers}
             selectedId={selectedId}
             onSelectCenter={(c) => setSelectedId(c.id)}
           />
@@ -868,7 +872,7 @@ export function SupportView({ language }: { language: Language }) {
 }
 
 /* ==================== SERVICES VIEW ==================== */
-export function ServicesView({ language }: { language: Language }) {
+export function ServicesView({ language, services = SERVICES_LIST }: { language: Language; services?: ServiceItem[] }) {
   const [filter, setFilter] = useState<"all" | ServiceItem["category"]>("all");
   const [selectedService, setSelectedService] = useState<ServiceItem | null>(null);
 
@@ -879,7 +883,7 @@ export function ServicesView({ language }: { language: Language }) {
     legal: { ar: "إرشاد قانوني", fr: "Juridique", en: "Legal" },
   };
 
-  const visible = SERVICES_LIST.filter((s) => filter === "all" || s.category === filter);
+  const visible = services.filter((s) => filter === "all" || s.category === filter);
 
   return (
     <div className="space-y-5 animate-gentle-in">
