@@ -225,6 +225,7 @@ export function AdminDashboard({
   cmsStatus = "loading",
   cmsStatusMessage = "",
   onPublish,
+  onManageAppointments,
 }: {
   open: boolean;
   onClose: () => void;
@@ -237,6 +238,7 @@ export function AdminDashboard({
   cmsStatus?: "loading" | "saving" | "saved" | "published" | "error";
   cmsStatusMessage?: string;
   onPublish?: () => Promise<boolean>;
+  onManageAppointments?: () => void;
 }) {
   const [tab, setTab] = useState<"overview" | "visual" | "content" | "backup">("overview");
   const [mode, setMode] = useState<"browse" | "select" | "drag">("browse");
@@ -610,6 +612,14 @@ export function AdminDashboard({
                     : cmsStatus === "published" ? (isArabic ? "تم النشر" : "Published")
                     : (isArabic ? "الخادم غير متاح" : "API unavailable")}
                 </span>
+                <button
+                  type="button"
+                  onClick={onManageAppointments}
+                  disabled={!onManageAppointments}
+                  className="px-3 py-2 rounded-xl bg-white/15 text-white text-xs font-extrabold border border-white/20 disabled:opacity-50"
+                >
+                  {isArabic ? "المواعيد والمختصون" : "Appointments"}
+                </button>
                 <button
                   type="button"
                   onClick={() => { void onPublish?.(); }}
