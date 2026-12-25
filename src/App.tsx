@@ -255,6 +255,39 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
   }, [lang, isRtl]);
 
   useEffect(() => {
+    const safeColor = (value: string, fallback: string) => /^#[0-9a-fA-F]{6}$/.test(value) ? value : fallback;
+    const theme = siteConfig.theme;
+    const ink = safeColor(theme.ink, "#0C2B3C");
+    const muted = safeColor(theme.muted, "#4B6472");
+    const subtle = safeColor(theme.subtle, "#78909A");
+    const gold = safeColor(theme.gold, "#C89B3C");
+    const primary = safeColor(theme.primary, "#0D6241");
+    const styleId = "recovery-dz-admin-theme";
+    let style = document.getElementById(styleId) as HTMLStyleElement | null;
+    if (!style) {
+      style = document.createElement("style");
+      style.id = styleId;
+      document.head.appendChild(style);
+    }
+    style.textContent = `
+      #root [class*="text-[#0C2B3C]"], #root [class*="text-[#0c2b3c]"] { color: ${ink} !important; }
+      #root [class*="text-[#4B6472]"], #root [class*="text-[#355260]"] { color: ${muted} !important; }
+      #root [class*="text-[#78909A]"], #root [class*="text-[#78909a]"] { color: ${subtle} !important; }
+      #root [class*="text-[#C89B3C]"] { color: ${gold} !important; }
+      #root [class*="text-[#0D6241]"], #root [class*="text-[#0d6241]"] { color: ${primary} !important; }
+      #root [class*="bg-[#0D6241]"], #root [class*="bg-[#0d6241]"] { background-color: ${primary} !important; }
+    `;
+    return () => { style?.remove(); };
+  }, [siteConfig.theme]);
+
+  const isHomeSectionEnabled = (id: string) =>
+    siteConfig.homeSections.find((section) => section.id === id)?.enabled ?? true;
+  const homeSectionOrder = (id: string) => {
+    const index = siteConfig.homeSections.findIndex((section) => section.id === id);
+    return index < 0 ? 99 : index;
+  };
+
+  useEffect(() => {
     let active = true;
     setProgressCloudReady(false);
     setProgressCloudStatus("loading");
@@ -556,7 +589,7 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
         results.push({
           id: `s-${s.id}`,
           title: t(s.title, lang),
-          subtitle: t(UI_COPY.nav.services, lang),
+          subtitle: t(interfaceCopy.nav.services, lang),
           onSelect: () => {
             navigate("services");
             setSearchFocused(false);
@@ -579,40 +612,40 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
   }, [programs]);
 
   const navItems: { key: NavRoute; label: string; icon: React.ReactNode }[] = [
-    { key: "home", label: t(UI_COPY.nav.home, lang), icon: <Home className="w-[18px] h-[18px]" /> },
+    { key: "home", label: t(interfaceCopy.nav.home, lang), icon: <Home className="w-[18px] h-[18px]" /> },
     {
       key: "programs",
-      label: t(UI_COPY.nav.programs, lang),
+      label: t(interfaceCopy.nav.programs, lang),
       icon: <LayoutGrid className="w-[18px] h-[18px]" />,
     },
     {
       key: "centers",
-      label: t(UI_COPY.nav.centers, lang),
+      label: t(interfaceCopy.nav.centers, lang),
       icon: <MapPin className="w-[18px] h-[18px]" />,
     },
     {
       key: "support",
-      label: t(UI_COPY.nav.support, lang),
+      label: t(interfaceCopy.nav.support, lang),
       icon: <Heart className="w-[18px] h-[18px]" />,
     },
     {
       key: "services",
-      label: t(UI_COPY.nav.services, lang),
+      label: t(interfaceCopy.nav.services, lang),
       icon: <BookOpen className="w-[18px] h-[18px]" />,
     },
     {
       key: "svg-studio",
-      label: t(UI_COPY.nav.svgStudio, lang),
+      label: t(interfaceCopy.nav.svgStudio, lang),
       icon: <Layers className="w-[18px] h-[18px]" />,
     },
     {
       key: "settings",
-      label: t(UI_COPY.nav.settings, lang),
+      label: t(interfaceCopy.nav.settings, lang),
       icon: <Settings className="w-[18px] h-[18px]" />,
     },
     {
       key: "help",
-      label: t(UI_COPY.nav.help, lang),
+      label: t(interfaceCopy.nav.help, lang),
       icon: <Headphones className="w-[18px] h-[18px]" />,
     },
   ];
@@ -624,7 +657,7 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
     });
   }
 
-  const activeSlide = UI_COPY.heroSlides[heroIndex];
+  const activeSlide = interfaceCopy.heroSlides[heroIndex];
   const activeNews = newsArticles[newsIndex] || newsArticles[0] || NEWS_ARTICLES[0];
   const DirectionalChevron = isRtl ? ChevronLeft : ChevronRight;
   const DirectionalArrow = isRtl ? ArrowLeft : ArrowRight;
@@ -650,7 +683,7 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
             </span>
           </div>
           <p className="text-[13px] font-semibold text-[#0C5A3B] mt-2.5 leading-tight">
-            {t(UI_COPY.welcomeGreeting, lang)}
+            {t(interfaceCopy.welcomeGreeting, lang)}
           </p>
           <p className="text-[15px] font-extrabold text-[#0A4A31] mt-0.5 leading-tight">
             {prefs.anonymousMode
@@ -693,7 +726,7 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
             className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-[12px] text-[13.5px] font-bold text-[#0C2B3C] hover:bg-[#FDF2F2] hover:text-[#9B2C2C] transition-colors cursor-pointer whitespace-nowrap"
           >
             <LogOut className="w-[18px] h-[18px]" />
-            <span>{t(UI_COPY.nav.logout, lang)}</span>
+            <span>{t(interfaceCopy.nav.logout, lang)}</span>
           </button>
         </div>
       </div>
@@ -708,13 +741,13 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
           >
             <Headphones className="w-8 h-8 text-[#0F6E42] mx-auto mb-1.5" strokeWidth={2.1} />
             <div className="text-[13px] font-bold text-[#0C2B3C] leading-snug">
-              {t(UI_COPY.helplineTitle, lang)}
+              {t(interfaceCopy.helplineTitle, lang)}
             </div>
             <div className="text-[17px] font-extrabold text-[#0A5234] tabular-nums leading-tight my-0.5">
               24/7
             </div>
             <div className="text-[11.5px] text-[#355260] font-medium">
-              {t(UI_COPY.helplineSubtitle, lang)}
+              {t(interfaceCopy.helplineSubtitle, lang)}
             </div>
           </button>
         </div>
@@ -890,7 +923,7 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
                   setSearchQuery(e.target.value);
                   setSearchFocused(true);
                 }}
-                placeholder={t(UI_COPY.searchPlaceholder, lang)}
+                placeholder={t(interfaceCopy.searchPlaceholder, lang)}
                 className="w-full rounded-full bg-[#EDF3F6] border border-[#D9E5E8] focus:bg-white focus:border-[#17904B] py-2 ps-4 pe-11 text-[13.5px] text-[#0C2B3C] placeholder:text-[#5B7482] transition-colors"
               />
               {searchFocused && searchQuery.trim() && (
@@ -931,7 +964,7 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
                   {siteConfig.brandName}
                 </div>
                 <div className="text-[10.5px] sm:text-[11.5px] font-bold text-[#0F5C3C] mt-0.5 text-center whitespace-nowrap">
-                  {t(UI_COPY.brandTagline, lang)}
+                  {t(interfaceCopy.brandTagline, lang)}
                 </div>
               </div>
             </button>
@@ -998,9 +1031,9 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
             )}
           </div>
           {route === "home" && (
-            <div className="space-y-5 animate-gentle-in">
+            <div className="flex flex-col gap-5 animate-gentle-in">
               {/* HERO BANNER */}
-              <section className="relative rounded-[22px] overflow-hidden border border-[#D4E4E2] shadow-[0_6px_24px_-8px_rgba(9,64,43,0.10)] min-h-[250px] md:min-h-[275px] flex items-center">
+              <section hidden={!isHomeSectionEnabled("hero")} style={{ order: homeSectionOrder("hero") }} className="relative rounded-[22px] overflow-hidden border border-[#D4E4E2] shadow-[0_6px_24px_-8px_rgba(9,64,43,0.10)] min-h-[250px] md:min-h-[275px] flex items-center">
                 {/* Background photo positioned on the left */}
                 <img
                   src={siteConfig.heroImage || HERO_BANNER_IMAGE}
@@ -1050,7 +1083,7 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
 
                 {/* Carousel Dots */}
                 <div className="absolute bottom-3.5 left-1/2 -translate-x-1/2 flex items-center gap-2 z-10">
-                  {UI_COPY.heroSlides.map((_, idx) => (
+                  {interfaceCopy.heroSlides.map((_, idx) => (
                     <button
                       key={idx}
                       type="button"
@@ -1065,12 +1098,12 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
               </section>
 
               {/* MIDDLE SECTION: لوحة التحكم الخاصة بك */}
-              <section className="surface-card rounded-[22px] p-4 sm:p-5">
+              <section hidden={!isHomeSectionEnabled("dashboard")} style={{ order: homeSectionOrder("dashboard") }} className="surface-card rounded-[22px] p-4 sm:p-5">
                 <div className="flex items-center justify-between gap-3 mb-4 px-1">
                   <div className="flex items-center gap-2 text-[#095234]">
                     <BarChart3 className="w-5 h-5 stroke-[2.5]" />
                     <h2 className="text-[18px] font-extrabold text-[#0A4A31]">
-                      {t(UI_COPY.dashboardHeading, lang)}
+                      {t(interfaceCopy.dashboardHeading, lang)}
                     </h2>
                   </div>
                 </div>
@@ -1112,7 +1145,7 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
                         }}
                         className="inline-flex items-center gap-1 px-4 py-1.5 rounded-full text-[12px] font-bold transition-colors cursor-pointer whitespace-nowrap"
                       >
-                        <span>{t(UI_COPY.startProgram, lang)}</span>
+                        <span>{t(interfaceCopy.startProgram, lang)}</span>
                         <DirectionalChevron className="w-3.5 h-3.5" />
                       </button>
                     </div>
@@ -1122,18 +1155,18 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
                   <div className="sm:col-span-2 lg:col-span-4 rounded-[18px] bg-[#E8F5ED] border border-[#CFE6D8] px-5 py-4 flex items-center justify-between gap-4">
                     <div className="flex flex-col items-start gap-2.5 min-w-0">
                       <h3 className="text-[17px] font-extrabold text-[#0C2B3C] leading-snug">
-                        {t(UI_COPY.journeyTitle, lang)}
+                        {t(interfaceCopy.journeyTitle, lang)}
                       </h3>
                       <div className="inline-flex items-center gap-1.5 text-[12.5px] font-bold text-[#145839]">
                         <TrendingUp className="w-4 h-4 text-[#17904B] shrink-0" />
-                        <span>{t(UI_COPY.journeyOnTrack, lang)}</span>
+                        <span>{t(interfaceCopy.journeyOnTrack, lang)}</span>
                       </div>
                       <button
                         type="button"
                         onClick={() => navigate("programs")}
                         className="mt-1 inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-[#17904B] hover:bg-[#12783E] text-white text-[12.5px] font-bold transition-colors cursor-pointer whitespace-nowrap"
                       >
-                        <span>{t(UI_COPY.journeyDetails, lang)}</span>
+                        <span>{t(interfaceCopy.journeyDetails, lang)}</span>
                         <DirectionalArrow className="w-3.5 h-3.5" />
                       </button>
                     </div>
@@ -1149,24 +1182,24 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
               </section>
 
               {/* BOTTOM 3 FEATURE CARDS (with dark emerald header bands matching screenshot) */}
-              <section className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-stretch">
+              <section hidden={!isHomeSectionEnabled("features")} style={{ order: homeSectionOrder("features") }} className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-stretch">
                 {/* 1. Right in RTL: دليل مراكز العلاج والمرافقة */}
                 <div className="surface-card rounded-[20px] overflow-hidden flex flex-col">
                   <div className="bg-[#0D6241] text-white px-5 py-3 flex items-center gap-2 font-bold text-[15.5px]">
                     <MapPin className="w-5 h-5 shrink-0" />
-                    <span className="truncate">{t(UI_COPY.centersCardTitle, lang)}</span>
+                    <span className="truncate">{t(interfaceCopy.centersCardTitle, lang)}</span>
                   </div>
                   <div className="p-5 flex-1 flex items-center justify-between gap-3 bg-[#F4FAF9]">
                     <div className="flex flex-col items-start gap-4 max-w-[190px]">
                       <p className="text-[15px] font-extrabold text-[#0C2B3C] leading-relaxed">
-                        {t(UI_COPY.centersCardHeadline, lang)}
+                        {t(interfaceCopy.centersCardHeadline, lang)}
                       </p>
                       <button
                         type="button"
                         onClick={() => navigate("centers")}
                         className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-[#D1ECD9] hover:bg-[#BCE3C8] text-[#0D4F2E] text-[13px] font-bold transition-colors cursor-pointer whitespace-nowrap"
                       >
-                        <span>{t(UI_COPY.searchNow, lang)}</span>
+                        <span>{t(interfaceCopy.searchNow, lang)}</span>
                         <DirectionalChevron className="w-4 h-4" />
                       </button>
                     </div>
@@ -1187,14 +1220,14 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
                 <div className="surface-card rounded-[20px] overflow-hidden flex flex-col">
                   <div className="bg-[#0D6241] text-white px-5 py-3 flex items-center gap-2 font-bold text-[15.5px]">
                     <BarChart3 className="w-5 h-5 shrink-0" />
-                    <span className="truncate">{t(UI_COPY.programProgress, lang)}</span>
+                    <span className="truncate">{t(interfaceCopy.programProgress, lang)}</span>
                   </div>
                   <div className="p-5 flex-1 flex items-center justify-between gap-4 bg-[#F7FBFA]">
                     <ul className="space-y-3 text-[13.5px] font-bold text-[#0C2B3C]">
                       {[
-                        { label: UI_COPY.moduleSteps[0], done: step1Done },
-                        { label: UI_COPY.moduleSteps[1], done: step2Done },
-                        { label: UI_COPY.moduleSteps[2], done: step3Done },
+                        { label: interfaceCopy.moduleSteps[0], done: step1Done },
+                        { label: interfaceCopy.moduleSteps[1], done: step2Done },
+                        { label: interfaceCopy.moduleSteps[2], done: step3Done },
                       ].map((step, i) => (
                         <li key={i} className="flex items-center gap-2.5">
                           <span
@@ -1223,7 +1256,7 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
                         onClick={() => navigate("programs")}
                         className="inline-flex items-center gap-1 px-4 py-1.5 rounded-full bg-[#D1ECD9] hover:bg-[#BCE3C8] text-[#0D4F2E] text-[12px] font-bold transition-colors cursor-pointer whitespace-nowrap"
                       >
-                        <span>{t(UI_COPY.journeyDetails, lang)}</span>
+                        <span>{t(interfaceCopy.journeyDetails, lang)}</span>
                         <DirectionalArrow className="w-3.5 h-3.5" />
                       </button>
                     </div>
@@ -1234,7 +1267,7 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
                 <div className="surface-card rounded-[20px] overflow-hidden flex flex-col">
                   <div className="bg-[#0D6241] text-white px-5 py-3 flex items-center gap-2 font-bold text-[15.5px]">
                     <Megaphone className="w-5 h-5 shrink-0" />
-                    <span className="truncate">{t(UI_COPY.latestUpdates, lang)}</span>
+                    <span className="truncate">{t(interfaceCopy.latestUpdates, lang)}</span>
                   </div>
                   <div className="p-5 flex-1 flex flex-col justify-between bg-[#F7FBFA]">
                     <div
@@ -1277,7 +1310,7 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
                         className="inline-flex items-center gap-1 text-[12.5px] font-bold text-[#0D6241] hover:underline cursor-pointer whitespace-nowrap"
                       >
                         <DirectionalChevron className="w-3.5 h-3.5" />
-                        <span>{t(UI_COPY.viewAll, lang)}</span>
+                        <span>{t(interfaceCopy.viewAll, lang)}</span>
                         <DirectionalArrow className="w-3.5 h-3.5" />
                       </button>
                     </div>
@@ -1361,28 +1394,28 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
               <div className="flex items-center justify-center gap-2.5 text-center sm:text-start">
                 <Heart className="w-6 h-6 text-[#0A5234] shrink-0" />
                 <span className="text-[12.5px] font-bold text-[#0C2B3C] leading-snug">
-                  {t(UI_COPY.trustFooter.socialSupport, lang)}
+                  {t(interfaceCopy.trustFooter.socialSupport, lang)}
                 </span>
               </div>
 
               <div className="flex items-center justify-center gap-2.5 text-center sm:text-start lg:border-s lg:border-[#C2D7D3] lg:ps-4">
                 <Lock className="w-6 h-6 text-[#0A5234] shrink-0" />
                 <span className="text-[12.5px] font-bold text-[#0C2B3C] leading-snug">
-                  {t(UI_COPY.trustFooter.privacy, lang)}
+                  {t(interfaceCopy.trustFooter.privacy, lang)}
                 </span>
               </div>
 
               <div className="flex items-center justify-center gap-2.5 text-center sm:text-start lg:border-s lg:border-[#C2D7D3] lg:ps-4">
                 <Users className="w-6 h-6 text-[#0A5234] shrink-0" />
                 <span className="text-[12.5px] font-bold text-[#0C2B3C] leading-snug">
-                  {t(UI_COPY.trustFooter.specialistCare, lang)}
+                  {t(interfaceCopy.trustFooter.specialistCare, lang)}
                 </span>
               </div>
 
               <div className="flex items-center justify-center gap-2 lg:border-s lg:border-[#C2D7D3] lg:ps-4">
                 <HeartLineMark className="w-11 h-9 shrink-0" />
                 <span className="text-[16px] font-extrabold text-[#0A4F34] whitespace-nowrap">
-                  {t(UI_COPY.trustFooter.chooseLife, lang)}
+                  {t(interfaceCopy.trustFooter.chooseLife, lang)}
                 </span>
               </div>
             </div>
@@ -1402,7 +1435,7 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
           >
             <div className="flex items-center justify-between border-b border-[#E5EFEF] pb-3">
               <h3 className="text-lg font-extrabold text-[#0C2B3C]">
-                {t(UI_COPY.latestUpdates, lang)}
+                {t(interfaceCopy.latestUpdates, lang)}
               </h3>
               <button
                 type="button"
@@ -1540,7 +1573,7 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
               <LogOut className="w-6 h-6" />
             </div>
             <h3 className="font-extrabold text-lg text-[#0C2B3C]">
-              {t(UI_COPY.nav.logout, lang)}
+              {t(interfaceCopy.nav.logout, lang)}
             </h3>
             <p className="text-sm text-[#4B6472]">
               {lang === "ar"
