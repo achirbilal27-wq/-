@@ -578,6 +578,9 @@ useEffect(() => {
           + "، الخدمات: " + parsed.content.services.length
           + "، الأخبار: " + parsed.content.news.length
           + "، الأسئلة: " + parsed.content.faqs.length
+          + "، الصفحات: " + (parsed.content.pages?.length || 0)
+          + "، الفعاليات: " + (parsed.content.events?.length || 0)
+          + "، عناصر المعرض: " + (parsed.content.gallery?.length || 0)
           + ". هل تريد متابعة الاستيراد؟"
         : "The backup will replace current platform content. Programs: " + parsed.content.programs.length
           + ", centers: " + parsed.content.centers.length
