@@ -1,8 +1,6 @@
 rules_version = '2';
-
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Deny access to every collection unless a rule below explicitly allows it.
     match /{document=**} {
       allow read, write: if false;
     }
@@ -20,10 +18,7 @@ service cloud.firestore {
     }
 
     function isValidId(id) {
-      return id is string
-        && id.size() >= 1
-        && id.size() <= 128
-        && id.matches('^[a-zA-Z0-9_-]+$');
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
     function incoming() {
@@ -35,42 +30,53 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isVerifiedUser()
-        && (
-          exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-          || (
-            exists(/databases/$(database)/documents/cmsRoles/$(request.auth.uid))
-            && get(/databases/$(database)/documents/cmsRoles/$(request.auth.uid)).data.role == 'admin'
-          )
-        );
+      return isVerifiedUser() && (
+        (request.auth.token.email == 'achirbilal10@gmail.com') ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (exists(/databases/$(database)/documents/cmsRoles/$(request.auth.uid))
+          && get(/databases/$(database)/documents/cmsRoles/$(request.auth.uid)).data.role == 'admin')
+      );
+    }
+
+    function hasCmsReadRole() {
+      return isAdmin() || (
+        isVerifiedUser()
+        && exists(/databases/$(database)/documents/cmsRoles/$(request.auth.uid))
+        && get(/databases/$(database)/documents/cmsRoles/$(request.auth.uid)).data.role in ['admin', 'editor', 'viewer']
+      );
+    }
+
+    function hasCmsWriteRole() {
+      return isAdmin() || (
+        isVerifiedUser()
+        && exists(/databases/$(database)/documents/cmsRoles/$(request.auth.uid))
+        && get(/databases/$(database)/documents/cmsRoles/$(request.auth.uid)).data.role in ['admin', 'editor']
+      );
+    }
+
+    match /test/{docId} {
+      allow get: if isValidId(docId);
+    }
+
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow write: if false;
     }
 
     function isValidUserAccount(data, userId) {
-      return data.keys().hasAll([
-          'uid', 'pseudonym', 'role', 'preferredLanguage', 'createdAt', 'updatedAt'
-        ])
+      return data.keys().hasAll(['uid', 'pseudonym', 'role', 'preferredLanguage', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
           'uid', 'pseudonym', 'role', 'wilayaCode', 'ageGroup', 'isMinor',
           'preferredLanguage', 'disguiseMode', 'showDayCounter', 'showBadges',
           'consentDataProcessing', 'consentFamilyShare', 'consentSpecialistShare',
           'accountStatus', 'createdAt', 'updatedAt'
         ])
-        && data.uid is string
-        && data.uid == userId
-        && data.uid.size() <= 128
-        && data.pseudonym is string
-        && data.pseudonym.size() >= 1
-        && data.pseudonym.size() <= 80
-        && data.role is string
-        && data.role in ['recovering', 'family', 'specialist']
-        && data.preferredLanguage is string
-        && data.preferredLanguage in ['ar', 'fr', 'en']
-        && (!('wilayaCode' in data) || (
-          data.wilayaCode is string && data.wilayaCode.size() <= 4
-        ))
-        && (!('ageGroup' in data) || (
-          data.ageGroup is string && data.ageGroup in ['under_18', '18_25', '26_35', '36_plus']
-        ))
+        && data.uid is string && data.uid == userId && data.uid.size() <= 128
+        && data.pseudonym is string && data.pseudonym.size() >= 1 && data.pseudonym.size() <= 80
+        && data.role is string && data.role in ['recovering', 'family', 'specialist', 'admin']
+        && data.preferredLanguage is string && data.preferredLanguage.size() >= 2 && data.preferredLanguage.size() <= 10
+        && (!('wilayaCode' in data) || (data.wilayaCode is string && data.wilayaCode.size() >= 2 && data.wilayaCode.size() <= 4))
+        && (!('ageGroup' in data) || (data.ageGroup is string && data.ageGroup in ['under_18', '18_25', '26_35', '36_plus']))
         && (!('isMinor' in data) || data.isMinor is bool)
         && (!('disguiseMode' in data) || data.disguiseMode is bool)
         && (!('showDayCounter' in data) || data.showDayCounter is bool)
@@ -78,108 +84,858 @@ service cloud.firestore {
         && (!('consentDataProcessing' in data) || data.consentDataProcessing is bool)
         && (!('consentFamilyShare' in data) || data.consentFamilyShare is bool)
         && (!('consentSpecialistShare' in data) || data.consentSpecialistShare is bool)
-        && (!('accountStatus' in data) || (
-          data.accountStatus is string && data.accountStatus == 'active'
-        ));
+        && (!('accountStatus' in data) || (data.accountStatus is string && data.accountStatus in ['active', 'suspended']));
     }
 
-    function isValidModuleProgress(data, userId, moduleId) {
-      return data.keys().hasAll([
-          'uid', 'programKey', 'moduleKey', 'status', 'completedAt'
-        ])
+    function isValidPrivatePii(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'pinHash', 'recoveryStartDate', 'updatedAt'])
+        && data.uid is string && data.uid == userId && data.uid.size() <= 128
+        && data.email is string && data.email.size() <= 160
+        && (!('pinHash' in data) || (data.pinHash is string && data.pinHash.size() <= 128))
+        && (!('recoveryStartDate' in data) || (data.recoveryStartDate is string && data.recoveryStartDate.size() <= 32));
+    }
+
+    function isValidRecoveryProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'onboardingCompleted', 'needsUrgentHelp', 'updatedAt'])
         && data.keys().hasOnly([
-          'uid', 'programKey', 'moduleKey', 'status', 'completedAt'
+          'uid', 'gender', 'ageGroup', 'substanceCategory', 'durationOfUse',
+          'lastUseDate', 'inTreatmentNow', 'priorCenterAdmission', 'medicalFollowUp',
+          'familySupportLevel', 'mainDifficulties', 'neededSupportTypes',
+          'needsUrgentHelp', 'recommendedPaths', 'suggestedActivities',
+          'initialGoals', 'specialistReviewRequested', 'onboardingCompleted', 'updatedAt'
         ])
-        && data.uid is string
-        && data.uid == userId
-        && data.programKey is string
-        && data.programKey in ['recovery', 'psych_support', 'life_project', 'family']
-        && data.moduleKey is string
-        && data.moduleKey == moduleId
-        && data.moduleKey.size() >= 1
-        && data.moduleKey.size() <= 80
-        && data.status is string
-        && data.status in ['in_progress', 'completed']
-        && data.completedAt is timestamp;
+        && data.uid is string && data.uid == userId && data.uid.size() <= 128
+        && data.onboardingCompleted is bool
+        && data.needsUrgentHelp is bool
+        && (!('gender' in data) || (data.gender is string && data.gender.size() <= 40))
+        && (!('ageGroup' in data) || (data.ageGroup is string && data.ageGroup.size() <= 40))
+        && (!('substanceCategory' in data) || (data.substanceCategory is string && data.substanceCategory.size() <= 80))
+        && (!('durationOfUse' in data) || (data.durationOfUse is string && data.durationOfUse.size() <= 80))
+        && (!('lastUseDate' in data) || (data.lastUseDate is string && data.lastUseDate.size() <= 40))
+        && (!('inTreatmentNow' in data) || (data.inTreatmentNow is string && data.inTreatmentNow.size() <= 20))
+        && (!('priorCenterAdmission' in data) || (data.priorCenterAdmission is string && data.priorCenterAdmission.size() <= 20))
+        && (!('medicalFollowUp' in data) || (data.medicalFollowUp is string && data.medicalFollowUp.size() <= 20))
+        && (!('familySupportLevel' in data) || (data.familySupportLevel is string && data.familySupportLevel.size() <= 40))
+        && (!('mainDifficulties' in data) || (data.mainDifficulties is list && data.mainDifficulties.size() <= 15))
+        && (!('neededSupportTypes' in data) || (data.neededSupportTypes is list && data.neededSupportTypes.size() <= 15))
+        && (!('recommendedPaths' in data) || (data.recommendedPaths is list && data.recommendedPaths.size() <= 10))
+        && (!('suggestedActivities' in data) || (data.suggestedActivities is list && data.suggestedActivities.size() <= 15))
+        && (!('initialGoals' in data) || (data.initialGoals is list && data.initialGoals.size() <= 15))
+        && (!('specialistReviewRequested' in data) || data.specialistReviewRequested is bool);
+    }
+
+    function isValidJournalEntry(data, userId) {
+      return data.keys().hasAll(['uid', 'entryDate', 'feeling', 'cravingFaced', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'entryDate', 'feeling', 'positiveEvent', 'stressor',
+          'cravingFaced', 'copingUsed', 'tomorrowGoal', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && data.uid.size() <= 128
+        && data.entryDate is string && data.entryDate.size() >= 8 && data.entryDate.size() <= 20
+        && data.feeling is string && data.feeling.size() <= 1000
+        && data.cravingFaced is string && data.cravingFaced in ['no', 'mild', 'strong']
+        && (!('positiveEvent' in data) || (data.positiveEvent is string && data.positiveEvent.size() <= 1000))
+        && (!('stressor' in data) || (data.stressor is string && data.stressor.size() <= 1000))
+        && (!('copingUsed' in data) || (data.copingUsed is string && data.copingUsed.size() <= 1000))
+        && (!('tomorrowGoal' in data) || (data.tomorrowGoal is string && data.tomorrowGoal.size() <= 1000));
+    }
+
+    function isValidDailyCheckIn(data, userId) {
+      return data.keys().hasAll(['uid', 'checkInDate', 'moodScore', 'sleepQuality', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'checkInDate', 'moodScore', 'sleepQuality', 'activityDone', 'healthyMeal', 'supportContact', 'notes', 'createdAt'])
+        && data.uid is string && data.uid == userId && data.uid.size() <= 128
+        && data.checkInDate is string && data.checkInDate.size() >= 8 && data.checkInDate.size() <= 20
+        && data.moodScore is int && data.moodScore >= 1 && data.moodScore <= 5
+        && data.sleepQuality is int && data.sleepQuality >= 1 && data.sleepQuality <= 5
+        && (!('activityDone' in data) || data.activityDone is bool)
+        && (!('healthyMeal' in data) || data.healthyMeal is bool)
+        && (!('supportContact' in data) || data.supportContact is bool)
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 600));
+    }
+
+    function isValidTrigger(data, userId) {
+      return data.keys().hasAll(['uid', 'triggerKey', 'labelAr', 'labelFr', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'triggerKey', 'labelAr', 'labelFr', 'difficultyNotes', 'createdAt'])
+        && data.uid is string && data.uid == userId && data.uid.size() <= 128
+        && data.triggerKey is string && data.triggerKey.size() >= 1 && data.triggerKey.size() <= 60
+        && data.labelAr is string && data.labelAr.size() >= 1 && data.labelAr.size() <= 140
+        && data.labelFr is string && data.labelFr.size() >= 1 && data.labelFr.size() <= 140
+        && (!('difficultyNotes' in data) || (data.difficultyNotes is string && data.difficultyNotes.size() <= 800));
+    }
+
+    function isValidSafetyPlan(data, userId) {
+      return data.keys().hasAll(['uid', 'trustedContacts', 'safePlaces', 'copingSteps', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'trustedContacts', 'medicalContacts', 'safePlaces', 'copingSteps', 'updatedAt'])
+        && data.uid is string && data.uid == userId && data.uid.size() <= 128
+        && data.trustedContacts is list && data.trustedContacts.size() <= 10
+        && (!('medicalContacts' in data) || (data.medicalContacts is list && data.medicalContacts.size() <= 10))
+        && data.safePlaces is list && data.safePlaces.size() <= 10
+        && data.copingSteps is list && data.copingSteps.size() <= 12;
+    }
+
+    function isValidLifeGoal(data, userId) {
+      return data.keys().hasAll(['uid', 'category', 'title', 'milestones', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'category', 'title', 'targetDate', 'milestones', 'selfEvaluation', 'googleTaskListId', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && data.uid.size() <= 128
+        && data.category is string && data.category in ['education', 'career', 'skill', 'personal', 'social']
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 180
+        && (!('targetDate' in data) || (data.targetDate is string && data.targetDate.size() <= 32))
+        && data.milestones is list && data.milestones.size() <= 20
+        && (!('selfEvaluation' in data) || (data.selfEvaluation is string && data.selfEvaluation.size() <= 800))
+        && (!('googleTaskListId' in data) || (data.googleTaskListId is string && data.googleTaskListId.size() <= 128));
+    }
+
+    function isValidFamilyWorkspace(data, userId) {
+      return data.keys().hasAll(['uid', 'completedUnits', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'relationLabel', 'completedUnits', 'weeklyActivityNotes', 'privateReflection', 'updatedAt'])
+        && data.uid is string && data.uid == userId && data.uid.size() <= 128
+        && data.completedUnits is list && data.completedUnits.size() <= 20
+        && (!('relationLabel' in data) || (data.relationLabel is string && data.relationLabel.size() <= 80))
+        && (!('weeklyActivityNotes' in data) || (data.weeklyActivityNotes is string && data.weeklyActivityNotes.size() <= 1000))
+        && (!('privateReflection' in data) || (data.privateReflection is string && data.privateReflection.size() <= 1000));
+    }
+
+    function isValidModuleProgress(data, userId) {
+      return data.keys().hasAll(['uid', 'programKey', 'moduleKey', 'status', 'completedAt'])
+        && data.keys().hasOnly(['uid', 'programKey', 'moduleKey', 'status', 'completedAt'])
+        && data.uid is string && data.uid == userId && data.uid.size() <= 128
+        && data.programKey is string && data.programKey in ['recovery', 'psych_support', 'life_project', 'family']
+        && data.moduleKey is string && data.moduleKey.size() >= 1 && data.moduleKey.size() <= 80
+        && data.status is string && data.status in ['in_progress', 'completed'];
+    }
+
+    function isValidNotification(data, userId) {
+      return data.keys().hasAll(['uid', 'category', 'titleAr', 'titleFr', 'isRead', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'category', 'titleAr', 'titleFr', 'discreetTitleAr', 'discreetTitleFr', 'isRead', 'createdAt'])
+        && data.uid is string && data.uid == userId && data.uid.size() <= 128
+        && data.category is string && data.category.size() <= 40
+        && data.titleAr is string && data.titleAr.size() <= 200
+        && data.titleFr is string && data.titleFr.size() <= 200
+        && (!('discreetTitleAr' in data) || (data.discreetTitleAr is string && data.discreetTitleAr.size() <= 160))
+        && (!('discreetTitleFr' in data) || (data.discreetTitleFr is string && data.discreetTitleFr.size() <= 160))
+        && data.isRead is bool;
+    }
+
+    function isValidConsentRecord(data, userId) {
+      return data.keys().hasAll(['uid', 'consentType', 'granted', 'purpose', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'consentType', 'granted', 'purpose', 'createdAt'])
+        && data.uid is string && data.uid == userId && data.uid.size() <= 128
+        && data.consentType is string && data.consentType.size() <= 60
+        && data.granted is bool
+        && data.purpose is string && data.purpose.size() <= 300;
+    }
+
+    function isValidSpecialist(data) {
+      return data.keys().hasAll(['uid', 'displayNameAr', 'displayNameFr', 'specialty', 'wilayaCode', 'verifiedStatus', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'displayNameAr', 'displayNameFr', 'specialty', 'credentials',
+          'wilayaCode', 'languages', 'bioAr', 'bioFr', 'serviceModes',
+          'availabilitySlots', 'verifiedStatus', 'isOnline',
+          'expectedResponseTextAr', 'expectedResponseTextFr', 'updatedAt'
+        ])
+        && data.uid is string && data.uid.size() <= 128
+        && data.displayNameAr is string && data.displayNameAr.size() >= 2 && data.displayNameAr.size() <= 120
+        && data.displayNameFr is string && data.displayNameFr.size() >= 2 && data.displayNameFr.size() <= 120
+        && data.specialty is string && data.specialty in ['psychologist', 'family', 'social', 'career']
+        && data.wilayaCode is string && data.wilayaCode.size() >= 2 && data.wilayaCode.size() <= 4
+        && data.verifiedStatus is string && data.verifiedStatus in ['verified', 'pending', 'suspended']
+        && (!('credentials' in data) || (data.credentials is string && data.credentials.size() <= 200))
+        && (!('languages' in data) || (data.languages is list && data.languages.size() <= 6))
+        && (!('bioAr' in data) || (data.bioAr is string && data.bioAr.size() <= 800))
+        && (!('bioFr' in data) || (data.bioFr is string && data.bioFr.size() <= 800))
+        && (!('serviceModes' in data) || (data.serviceModes is list && data.serviceModes.size() <= 4))
+        && (!('availabilitySlots' in data) || (data.availabilitySlots is list && data.availabilitySlots.size() <= 20))
+        && (!('isOnline' in data) || data.isOnline is bool)
+        && (!('expectedResponseTextAr' in data) || (data.expectedResponseTextAr is string && data.expectedResponseTextAr.size() <= 160))
+        && (!('expectedResponseTextFr' in data) || (data.expectedResponseTextFr is string && data.expectedResponseTextFr.size() <= 160));
+    }
+
+    function isValidAppointment(data) {
+      return data.keys().hasAll(['userId', 'specialistId', 'specialistUid', 'mode', 'scheduledDate', 'scheduledTime', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'userId', 'userPseudonym', 'specialistId', 'specialistUid', 'specialistName',
+          'mode', 'scheduledDate', 'scheduledTime', 'status', 'topicNote',
+          'shareProfileConsent', 'specialistNotes', 'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && data.userId.size() <= 128
+        && data.specialistId is string && data.specialistId.size() <= 128
+        && data.specialistUid is string && data.specialistUid.size() <= 128
+        && data.mode is string && data.mode in ['remote', 'in_person']
+        && data.scheduledDate is string && data.scheduledDate.size() <= 32
+        && data.scheduledTime is string && data.scheduledTime.size() <= 20
+        && data.status is string && data.status in ['pending', 'confirmed', 'cancelled', 'completed']
+        && (!('userPseudonym' in data) || (data.userPseudonym is string && data.userPseudonym.size() <= 80))
+        && (!('specialistName' in data) || (data.specialistName is string && data.specialistName.size() <= 120))
+        && (!('topicNote' in data) || (data.topicNote is string && data.topicNote.size() <= 600))
+        && (!('shareProfileConsent' in data) || data.shareProfileConsent is bool)
+        && (!('specialistNotes' in data) || (data.specialistNotes is string && data.specialistNotes.size() <= 1000));
+    }
+
+    function isValidMessage(data, appointmentId) {
+      return data.keys().hasAll(['appointmentId', 'senderUid', 'senderRole', 'body', 'createdAt'])
+        && data.keys().hasOnly(['appointmentId', 'senderUid', 'senderRole', 'body', 'createdAt'])
+        && data.appointmentId is string && data.appointmentId == appointmentId
+        && data.senderUid is string && data.senderUid == request.auth.uid
+        && data.senderRole is string && data.senderRole in ['user', 'specialist']
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 1500;
+    }
+
+    function isValidInstitution(data) {
+      return data.keys().hasAll(['wilayaCode', 'nameAr', 'nameFr', 'institutionType', 'verificationStatus', 'isPublished'])
+        && data.keys().hasOnly([
+          'wilayaCode', 'nameAr', 'nameFr', 'institutionType', 'serviceMode',
+          'services', 'addressAr', 'addressFr', 'phone', 'workingHours',
+          'sourceUrl', 'lastVerifiedAt', 'verificationStatus', 'isPublished'
+        ])
+        && data.wilayaCode is string && data.wilayaCode.size() >= 2 && data.wilayaCode.size() <= 4
+        && data.nameAr is string && data.nameAr.size() >= 2 && data.nameAr.size() <= 180
+        && data.nameFr is string && data.nameFr.size() >= 2 && data.nameFr.size() <= 180
+        && data.institutionType is string && data.institutionType in ['cisa', 'hospital', 'social_office', 'association', 'national_office']
+        && data.verificationStatus is string && data.verificationStatus in ['verified', 'pending_verification', 'incomplete']
+        && data.isPublished is bool
+        && (!('serviceMode' in data) || (data.serviceMode is string && data.serviceMode in ['in_person', 'remote', 'hybrid']))
+        && (!('services' in data) || (data.services is list && data.services.size() <= 20))
+        && (!('addressAr' in data) || (data.addressAr is string && data.addressAr.size() <= 240))
+        && (!('addressFr' in data) || (data.addressFr is string && data.addressFr.size() <= 240))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 40))
+        && (!('workingHours' in data) || (data.workingHours is string && data.workingHours.size() <= 120))
+        && (!('sourceUrl' in data) || (data.sourceUrl is string && data.sourceUrl.size() <= 300))
+        && (!('lastVerifiedAt' in data) || (data.lastVerifiedAt is string && data.lastVerifiedAt.size() <= 32));
+    }
+
+    function isValidContentItem(data) {
+      return data.keys().hasAll(['slug', 'category', 'mediaType', 'titleAr', 'titleFr', 'reviewedBy', 'sourceRef', 'reviewedAt', 'isPublished'])
+        && data.keys().hasOnly([
+          'slug', 'category', 'mediaType', 'titleAr', 'titleFr',
+          'summaryAr', 'summaryFr', 'bodyAr', 'bodyFr', 'imageUrl',
+          'reviewedBy', 'sourceRef', 'reviewedAt', 'isPublished'
+        ])
+        && data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 120
+        && data.category is string && data.category in ['recovery', 'family', 'life_project', 'news']
+        && data.mediaType is string && data.mediaType in ['article', 'video', 'audio', 'activity']
+        && data.titleAr is string && data.titleAr.size() >= 2 && data.titleAr.size() <= 200
+        && data.titleFr is string && data.titleFr.size() >= 2 && data.titleFr.size() <= 200
+        && (!('summaryAr' in data) || (data.summaryAr is string && data.summaryAr.size() <= 400))
+        && (!('summaryFr' in data) || (data.summaryFr is string && data.summaryFr.size() <= 400))
+        && (!('bodyAr' in data) || (data.bodyAr is string && data.bodyAr.size() <= 6000))
+        && (!('bodyFr' in data) || (data.bodyFr is string && data.bodyFr.size() <= 6000))
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 300000))
+        && data.reviewedBy is string && data.reviewedBy.size() <= 160
+        && data.sourceRef is string && data.sourceRef.size() <= 200
+        && data.reviewedAt is string && data.reviewedAt.size() <= 32
+        && data.isPublished is bool;
+    }
+
+    function isValidSiteConfig(data) {
+      return data.keys().hasAll(['configType', 'isPublished', 'updatedAt'])
+        && data.keys().hasOnly([
+          'configType', 'slotKey', 'isPublished',
+          'taglineAr', 'taglineFr', 'heroMottoAr', 'heroMottoFr',
+          'heroTitleAr', 'heroTitleFr', 'heroSubtitleAr', 'heroSubtitleFr',
+          'heroBadgeAr', 'heroBadgeFr', 'hiddenBuiltinPrograms',
+          'showHeroCounter', 'showCentersSection', 'showProgressSection',
+          'showNewsSection', 'showAssistantWidget',
+          'hiddenElements', 'sectionOrder', 'programsOrder', 'heroOrder',
+          'textOverrides', 'elementOffsets',
+          'imageUrl', 'backgroundColor', 'overlayOpacity', 'updatedAt'
+        ])
+        && data.configType is string && data.configType in ['global', 'section_media']
+        && data.isPublished is bool
+        && (!('slotKey' in data) || (data.slotKey is string && data.slotKey.size() <= 80))
+        && (!('taglineAr' in data) || (data.taglineAr is string && data.taglineAr.size() <= 240))
+        && (!('taglineFr' in data) || (data.taglineFr is string && data.taglineFr.size() <= 240))
+        && (!('heroMottoAr' in data) || (data.heroMottoAr is string && data.heroMottoAr.size() <= 160))
+        && (!('heroMottoFr' in data) || (data.heroMottoFr is string && data.heroMottoFr.size() <= 160))
+        && (!('heroTitleAr' in data) || (data.heroTitleAr is string && data.heroTitleAr.size() <= 240))
+        && (!('heroTitleFr' in data) || (data.heroTitleFr is string && data.heroTitleFr.size() <= 240))
+        && (!('heroSubtitleAr' in data) || (data.heroSubtitleAr is string && data.heroSubtitleAr.size() <= 400))
+        && (!('heroSubtitleFr' in data) || (data.heroSubtitleFr is string && data.heroSubtitleFr.size() <= 400))
+        && (!('heroBadgeAr' in data) || (data.heroBadgeAr is string && data.heroBadgeAr.size() <= 240))
+        && (!('heroBadgeFr' in data) || (data.heroBadgeFr is string && data.heroBadgeFr.size() <= 240))
+        && (!('hiddenBuiltinPrograms' in data) || (data.hiddenBuiltinPrograms is list && data.hiddenBuiltinPrograms.size() <= 10))
+        && (!('showHeroCounter' in data) || data.showHeroCounter is bool)
+        && (!('showCentersSection' in data) || data.showCentersSection is bool)
+        && (!('showProgressSection' in data) || data.showProgressSection is bool)
+        && (!('showNewsSection' in data) || data.showNewsSection is bool)
+        && (!('showAssistantWidget' in data) || data.showAssistantWidget is bool)
+        && (!('hiddenElements' in data) || (data.hiddenElements is list && data.hiddenElements.size() <= 25 && (data.hiddenElements.size() == 0 || data.hiddenElements[0] is string)))
+        && (!('sectionOrder' in data) || (data.sectionOrder is list && data.sectionOrder.size() <= 15 && (data.sectionOrder.size() == 0 || data.sectionOrder[0] is string)))
+        && (!('programsOrder' in data) || (data.programsOrder is list && data.programsOrder.size() <= 30 && (data.programsOrder.size() == 0 || data.programsOrder[0] is string)))
+        && (!('heroOrder' in data) || (data.heroOrder is list && data.heroOrder.size() <= 5 && (data.heroOrder.size() == 0 || data.heroOrder[0] is string)))
+        && (!('textOverrides' in data) || (data.textOverrides is map && data.textOverrides.size() <= 80))
+        && (!('elementOffsets' in data) || (data.elementOffsets is map && data.elementOffsets.size() <= 40))
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 350000))
+        && (!('backgroundColor' in data) || (data.backgroundColor is string && data.backgroundColor.size() <= 40))
+        && (!('overlayOpacity' in data) || (data.overlayOpacity is number && data.overlayOpacity >= 0 && data.overlayOpacity <= 1));
+    }
+
+    function isValidCustomProgram(data) {
+      return data.keys().hasAll(['slug', 'titleAr', 'titleFr', 'modules', 'isVisible', 'updatedAt'])
+        && data.keys().hasOnly([
+          'slug', 'titleAr', 'titleFr', 'tagAr', 'tagFr', 'descAr', 'descFr',
+          'iconKey', 'gradientFrom', 'gradientTo', 'coverImageUrl',
+          'modules', 'orderIndex', 'isVisible', 'updatedAt'
+        ])
+        && data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 100
+        && data.titleAr is string && data.titleAr.size() >= 2 && data.titleAr.size() <= 160
+        && data.titleFr is string && data.titleFr.size() >= 2 && data.titleFr.size() <= 160
+        && (!('tagAr' in data) || (data.tagAr is string && data.tagAr.size() <= 60))
+        && (!('tagFr' in data) || (data.tagFr is string && data.tagFr.size() <= 60))
+        && (!('descAr' in data) || (data.descAr is string && data.descAr.size() <= 600))
+        && (!('descFr' in data) || (data.descFr is string && data.descFr.size() <= 600))
+        && (!('iconKey' in data) || (data.iconKey is string && data.iconKey.size() <= 40))
+        && (!('gradientFrom' in data) || (data.gradientFrom is string && data.gradientFrom.size() <= 30))
+        && (!('gradientTo' in data) || (data.gradientTo is string && data.gradientTo.size() <= 30))
+        && (!('coverImageUrl' in data) || (data.coverImageUrl is string && data.coverImageUrl.size() <= 350000))
+        && data.modules is list && data.modules.size() <= 30
+        && (!('orderIndex' in data) || data.orderIndex is int)
+        && data.isVisible is bool;
+    }
+
+    function isValidCustomSurvey(data) {
+      return data.keys().hasAll(['titleAr', 'titleFr', 'targetAudience', 'questions', 'isPublished', 'updatedAt'])
+        && data.keys().hasOnly([
+          'titleAr', 'titleFr', 'descAr', 'descFr', 'targetAudience',
+          'questions', 'isPublished', 'updatedAt'
+        ])
+        && data.titleAr is string && data.titleAr.size() >= 2 && data.titleAr.size() <= 180
+        && data.titleFr is string && data.titleFr.size() >= 2 && data.titleFr.size() <= 180
+        && (!('descAr' in data) || (data.descAr is string && data.descAr.size() <= 500))
+        && (!('descFr' in data) || (data.descFr is string && data.descFr.size() <= 500))
+        && data.targetAudience is string && data.targetAudience in ['all', 'recovering', 'family']
+        && data.questions is list && data.questions.size() <= 30
+        && data.isPublished is bool;
+    }
+
+    function isValidSurveyResponse(data, surveyId) {
+      return data.keys().hasAll(['uid', 'surveyId', 'answers', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'surveyId', 'answers', 'createdAt'])
+        && data.uid is string && data.uid == request.auth.uid && data.uid.size() <= 128
+        && data.surveyId is string && data.surveyId == surveyId && data.surveyId.size() <= 128
+        && data.answers is list && data.answers.size() <= 30;
+    }
+
+    function isValidCustomPage(data) {
+      return data.keys().hasAll(['slug', 'titleAr', 'titleFr', 'blocks', 'showInNav', 'isPublished', 'updatedAt'])
+        && data.keys().hasOnly([
+          'slug', 'titleAr', 'titleFr', 'subtitleAr', 'subtitleFr',
+          'heroImageUrl', 'blocks', 'showInNav', 'isPublished', 'updatedAt'
+        ])
+        && data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 100
+        && data.titleAr is string && data.titleAr.size() >= 2 && data.titleAr.size() <= 180
+        && data.titleFr is string && data.titleFr.size() >= 2 && data.titleFr.size() <= 180
+        && (!('subtitleAr' in data) || (data.subtitleAr is string && data.subtitleAr.size() <= 400))
+        && (!('subtitleFr' in data) || (data.subtitleFr is string && data.subtitleFr.size() <= 400))
+        && (!('heroImageUrl' in data) || (data.heroImageUrl is string && data.heroImageUrl.size() <= 350000))
+        && data.blocks is list && data.blocks.size() <= 40
+        && data.showInNav is bool
+        && data.isPublished is bool;
+    }
+
+    function isValidSupportRequest(data) {
+      return data.keys().hasAll(['uid', 'requestType', 'urgencyLevel', 'details', 'status', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'requestType', 'urgencyLevel', 'wilayaCode', 'details', 'status', 'createdAt'])
+        && data.uid is string && data.uid == request.auth.uid
+        && data.requestType is string && data.requestType in ['urgent_callback', 'family_consult', 'career_guidance', 'platform_help', 'safety_report']
+        && data.urgencyLevel is string && data.urgencyLevel in ['normal', 'priority']
+        && (!('wilayaCode' in data) || (data.wilayaCode is string && data.wilayaCode.size() <= 4))
+        && data.details is string && data.details.size() >= 4 && data.details.size() <= 1500
+        && data.status is string && data.status in ['open', 'in_review', 'resolved'];
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorUid', 'action', 'resourceType', 'createdAt'])
+        && data.keys().hasOnly(['actorUid', 'action', 'resourceType', 'resourceId', 'createdAt'])
+        && data.actorUid is string && data.actorUid == request.auth.uid
+        && data.action is string && data.action.size() <= 80
+        && data.resourceType is string && data.resourceType.size() <= 60
+        && (!('resourceId' in data) || (data.resourceId is string && data.resourceId.size() <= 128));
+    }
+
+    function isValidCmsRole(data, targetUid) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'updatedBy', 'updatedAt'])
+        && data.uid is string && data.uid == targetUid && data.uid.size() <= 128
+        && data.email is string && data.email.size() <= 160
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120))
+        && data.role is string && data.role in ['admin', 'editor', 'viewer']
+        && data.updatedBy is string && data.updatedBy == request.auth.uid && data.updatedBy.size() <= 128;
+    }
+
+    function isValidCmsState(data, stateId) {
+      return data.keys().hasAll(['stateKey', 'schemaVersion', 'revision', 'payloadJson', 'updatedAtClient', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['stateKey', 'schemaVersion', 'revision', 'payloadJson', 'updatedAtClient', 'updatedBy', 'updatedAt'])
+        && data.stateKey is string && data.stateKey == stateId && data.stateKey in ['draft', 'published']
+        && data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 20
+        && data.revision is int && data.revision >= 1
+        && data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 750000
+        && data.updatedAtClient is string && data.updatedAtClient.size() <= 64
+        && data.updatedBy is string && data.updatedBy == request.auth.uid && data.updatedBy.size() <= 128;
+    }
+
+    function isValidCmsMedia(data) {
+      return data.keys().hasAll(['name', 'category', 'mediaType', 'url', 'sizeBytes', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'category', 'mediaType', 'url', 'alt', 'sizeBytes', 'updatedBy', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.category is string && data.category in ['hero', 'cards', 'sections', 'avatars', 'videos', 'general']
+        && data.mediaType is string && data.mediaType in ['image', 'video']
+        && data.url is string && data.url.size() >= 1 && data.url.size() <= 350000
+        && (!('alt' in data) || (data.alt is map && data.alt.size() <= 20))
+        && data.sizeBytes is int && data.sizeBytes >= 0 && data.sizeBytes <= 50000000
+        && data.updatedBy is string && data.updatedBy == request.auth.uid && data.updatedBy.size() <= 128;
+    }
+
+    function isValidCmsVersion(data) {
+      return data.keys().hasAll(['label', 'summary', 'actorUid', 'actorEmail', 'changedIds', 'revision', 'payloadJson', 'createdAt'])
+        && data.keys().hasOnly(['label', 'summary', 'actorUid', 'actorEmail', 'changedIds', 'revision', 'payloadJson', 'createdAt'])
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 160
+        && data.summary is string && data.summary.size() <= 400
+        && data.actorUid is string && data.actorUid == request.auth.uid && data.actorUid.size() <= 128
+        && data.actorEmail is string && data.actorEmail.size() <= 160
+        && data.changedIds is list && data.changedIds.size() <= 100
+        && data.revision is int && data.revision >= 1
+        && data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 750000;
+    }
+
+    function isValidCmsAudit(data) {
+      return data.keys().hasAll(['actorUid', 'actorEmail', 'action', 'targetType', 'targetId', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['actorUid', 'actorEmail', 'action', 'targetType', 'targetId', 'summary', 'createdAt'])
+        && data.actorUid is string && data.actorUid == request.auth.uid && data.actorUid.size() <= 128
+        && data.actorEmail is string && data.actorEmail.size() <= 160
+        && data.action is string && data.action.size() <= 80
+        && data.targetType is string && data.targetType.size() <= 60
+        && data.targetId is string && data.targetId.size() <= 128
+        && data.summary is string && data.summary.size() <= 400;
     }
 
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
-
-      allow create: if isValidId(userId)
-        && isOwner(userId)
+      allow create: if isValidId(userId) && isOwner(userId)
         && isValidUserAccount(incoming(), userId)
-        // New browser-created accounts may never self-assign a family or specialist role.
-        && incoming().role == 'recovering'
-        && incoming().consentDataProcessing == true
+        && incoming().role in ['recovering', 'family', 'specialist']
         && (!('accountStatus' in incoming()) || incoming().accountStatus == 'active')
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-
-      allow update: if isValidId(userId)
-        && isOwner(userId)
-        && isValidUserAccount(incoming(), userId)
+      allow update: if isValidId(userId) && isValidUserAccount(incoming(), userId)
         && incoming().uid == existing().uid
-        && incoming().role == existing().role
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'pseudonym', 'wilayaCode', 'ageGroup', 'isMinor',
-          'preferredLanguage', 'disguiseMode', 'showDayCounter', 'showBadges',
-          'consentDataProcessing', 'consentFamilyShare', 'consentSpecialistShare',
-          'updatedAt'
-        ]);
+        && (
+          (isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'pseudonym', 'wilayaCode', 'ageGroup', 'isMinor',
+              'preferredLanguage', 'disguiseMode', 'showDayCounter', 'showBadges',
+              'consentDataProcessing', 'consentFamilyShare', 'consentSpecialistShare',
+              'updatedAt'
+            ]))
+          || (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'accountStatus', 'updatedAt']))
+        );
+      allow delete: if isValidId(userId) && isOwner(userId);
 
-      // Account deletion is handled through a trusted administrative process.
-      allow delete: if false;
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) && isValidId(docId) && isOwner(userId)
+          && isValidPrivatePii(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(docId) && isOwner(userId)
+          && isValidPrivatePii(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'pinHash', 'recoveryStartDate', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+      }
+
+      match /recoveryProfile/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(docId) && isOwner(userId)
+          && isValidRecoveryProfile(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(docId) && isOwner(userId)
+          && isValidRecoveryProfile(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'gender', 'ageGroup', 'substanceCategory', 'durationOfUse', 'lastUseDate',
+            'inTreatmentNow', 'priorCenterAdmission', 'medicalFollowUp', 'familySupportLevel',
+            'mainDifficulties', 'neededSupportTypes', 'needsUrgentHelp',
+            'recommendedPaths', 'suggestedActivities', 'initialGoals',
+            'specialistReviewRequested', 'onboardingCompleted', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+      }
+
+      match /journal/{entryId} {
+        allow get: if isValidId(userId) && isValidId(entryId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(entryId) && isOwner(userId)
+          && isValidJournalEntry(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(entryId) && isOwner(userId)
+          && isValidJournalEntry(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'entryDate', 'feeling', 'positiveEvent', 'stressor',
+            'cravingFaced', 'copingUsed', 'tomorrowGoal', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(entryId) && isOwner(userId);
+      }
+
+      match /checkIns/{checkInId} {
+        allow get: if isValidId(userId) && isValidId(checkInId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(checkInId) && isOwner(userId)
+          && isValidDailyCheckIn(incoming(), userId)
+          && incoming().createdAt == request.time;
+        allow delete: if isValidId(userId) && isValidId(checkInId) && isOwner(userId);
+      }
+
+      match /triggers/{triggerId} {
+        allow get: if isValidId(userId) && isValidId(triggerId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(triggerId) && isOwner(userId)
+          && isValidTrigger(incoming(), userId)
+          && incoming().createdAt == request.time;
+        allow update: if isValidId(userId) && isValidId(triggerId) && isOwner(userId)
+          && isValidTrigger(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['difficultyNotes']);
+        allow delete: if isValidId(userId) && isValidId(triggerId) && isOwner(userId);
+      }
+
+      match /safetyPlan/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(docId) && isOwner(userId)
+          && isValidSafetyPlan(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(docId) && isOwner(userId)
+          && isValidSafetyPlan(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'trustedContacts', 'medicalContacts', 'safePlaces', 'copingSteps', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+      }
+
+      match /lifeGoals/{goalId} {
+        allow get: if isValidId(userId) && isValidId(goalId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(goalId) && isOwner(userId)
+          && isValidLifeGoal(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(goalId) && isOwner(userId)
+          && isValidLifeGoal(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'category', 'title', 'targetDate', 'milestones', 'selfEvaluation', 'googleTaskListId', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(goalId) && isOwner(userId);
+      }
+
+      match /familyWorkspace/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(docId) && isOwner(userId)
+          && isValidFamilyWorkspace(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(docId) && isOwner(userId)
+          && isValidFamilyWorkspace(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'relationLabel', 'completedUnits', 'weeklyActivityNotes', 'privateReflection', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+      }
 
       match /moduleProgress/{moduleId} {
         allow get: if isValidId(userId) && isValidId(moduleId) && isOwner(userId);
-        allow list: if isValidId(userId) && isOwner(userId);
-
-        allow create: if isValidId(userId)
-          && isValidId(moduleId)
-          && isOwner(userId)
-          && isValidModuleProgress(incoming(), userId, moduleId)
+        allow list: if isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(moduleId) && isOwner(userId)
+          && isValidModuleProgress(incoming(), userId)
           && incoming().completedAt == request.time;
-
-        allow update: if isValidId(userId)
-          && isValidId(moduleId)
-          && isOwner(userId)
-          && isValidModuleProgress(incoming(), userId, moduleId)
+        allow update: if isValidId(userId) && isValidId(moduleId) && isOwner(userId)
+          && isValidModuleProgress(incoming(), userId)
           && incoming().uid == existing().uid
-          && incoming().programKey == existing().programKey
-          && incoming().moduleKey == existing().moduleKey
           && incoming().completedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'completedAt']);
-
         allow delete: if isValidId(userId) && isValidId(moduleId) && isOwner(userId);
+      }
+
+      match /notifications/{notifId} {
+        allow get: if isValidId(userId) && isValidId(notifId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(notifId)
+          && (isOwner(userId) || isAdmin())
+          && isValidNotification(incoming(), userId)
+          && incoming().createdAt == request.time;
+        allow update: if isValidId(userId) && isValidId(notifId) && isOwner(userId)
+          && isValidNotification(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
+        allow delete: if isValidId(userId) && isValidId(notifId) && isOwner(userId);
+      }
+
+      match /consents/{consentId} {
+        allow get: if isValidId(userId) && isValidId(consentId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(consentId) && isOwner(userId)
+          && isValidConsentRecord(incoming(), userId)
+          && incoming().createdAt == request.time;
+        allow update, delete: if false;
       }
     }
 
-    // These records may be bootstrapped only from Firebase Console or a trusted
-    // server. A browser session can inspect only its own role record.
-    match /admins/{adminUid} {
-      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
-      allow list, create, update, delete: if false;
+    match /specialists/{specialistId} {
+      allow get: if isValidId(specialistId) && (existing().verifiedStatus == 'verified' || isOwner(existing().uid) || isAdmin());
+      allow list: if existing().verifiedStatus == 'verified' || isAdmin() || (isVerifiedUser() && existing().uid == request.auth.uid);
+      allow create: if isValidId(specialistId) && isVerifiedUser()
+        && isValidSpecialist(incoming())
+        && incoming().updatedAt == request.time
+        && ((incoming().uid == request.auth.uid && incoming().verifiedStatus == 'pending') || isAdmin());
+      allow update: if isValidId(specialistId) && isValidSpecialist(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(existing().uid) && incoming().verifiedStatus == existing().verifiedStatus
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayNameAr', 'displayNameFr', 'credentials', 'wilayaCode', 'languages',
+              'bioAr', 'bioFr', 'serviceModes', 'availabilitySlots', 'isOnline',
+              'expectedResponseTextAr', 'expectedResponseTextFr', 'updatedAt'
+            ]))
+          || (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['verifiedStatus', 'updatedAt']))
+        );
+      allow delete: if isValidId(specialistId) && isAdmin();
+    }
+
+    match /appointments/{appointmentId} {
+      allow get: if isValidId(appointmentId) && isVerifiedUser()
+        && (existing().userId == request.auth.uid || existing().specialistUid == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser()
+        && (existing().userId == request.auth.uid || existing().specialistUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(appointmentId) && isVerifiedUser()
+        && isValidAppointment(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status in ['pending', 'confirmed']
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/specialists/$(incoming().specialistId));
+      allow update: if isValidId(appointmentId) && isVerifiedUser()
+        && isValidAppointment(incoming())
+        && incoming().userId == existing().userId
+        && incoming().specialistId == existing().specialistId
+        && incoming().specialistUid == existing().specialistUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().status in ['pending', 'confirmed']
+        && (
+          (existing().userId == request.auth.uid
+            && incoming().status in ['confirmed', 'cancelled']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['scheduledDate', 'scheduledTime', 'status', 'topicNote', 'shareProfileConsent', 'updatedAt']))
+          || (existing().specialistUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'specialistNotes', 'updatedAt']))
+          || (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+        );
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow get: if isValidId(appointmentId) && isValidId(messageId) && isVerifiedUser()
+          && (
+            get(/databases/$(database)/documents/appointments/$(appointmentId)).data.userId == request.auth.uid
+            || get(/databases/$(database)/documents/appointments/$(appointmentId)).data.specialistUid == request.auth.uid
+          );
+        allow list: if isValidId(appointmentId) && isVerifiedUser()
+          && (
+            get(/databases/$(database)/documents/appointments/$(appointmentId)).data.userId == request.auth.uid
+            || get(/databases/$(database)/documents/appointments/$(appointmentId)).data.specialistUid == request.auth.uid
+          );
+        allow create: if isValidId(appointmentId) && isValidId(messageId) && isVerifiedUser()
+          && isValidMessage(incoming(), appointmentId)
+          && incoming().createdAt == request.time
+          && (
+            (get(/databases/$(database)/documents/appointments/$(appointmentId)).data.userId == request.auth.uid && incoming().senderRole == 'user')
+            || (get(/databases/$(database)/documents/appointments/$(appointmentId)).data.specialistUid == request.auth.uid && incoming().senderRole == 'specialist')
+          );
+        allow update, delete: if false;
+      }
+    }
+
+    match /institutions/{institutionId} {
+      allow get: if isValidId(institutionId) && (existing().isPublished == true || isAdmin());
+      allow list: if existing().isPublished == true || isAdmin();
+      allow create: if isValidId(institutionId) && isAdmin() && isValidInstitution(incoming());
+      allow update: if isValidId(institutionId) && isAdmin() && isValidInstitution(incoming());
+      allow delete: if isValidId(institutionId) && isAdmin();
+    }
+
+    match /content/{contentId} {
+      allow get: if isValidId(contentId) && (existing().isPublished == true || isAdmin());
+      allow list: if existing().isPublished == true || isAdmin();
+      allow create: if isValidId(contentId) && isAdmin() && isValidContentItem(incoming());
+      allow update: if isValidId(contentId) && isAdmin() && isValidContentItem(incoming());
+      allow delete: if isValidId(contentId) && isAdmin();
+    }
+
+    match /supportRequests/{requestId} {
+      allow get: if isValidId(requestId) && isVerifiedUser() && (existing().uid == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (existing().uid == request.auth.uid || isAdmin());
+      allow create: if isValidId(requestId) && isVerifiedUser()
+        && isValidSupportRequest(incoming())
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(requestId) && isAdmin()
+        && isValidSupportRequest(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if false;
+    }
+
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isVerifiedUser()
+        && isValidAuditLog(incoming())
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /siteConfig/{configId} {
+      allow get: if isValidId(configId) && (existing().isPublished == true || isAdmin());
+      allow list: if existing().isPublished == true || isAdmin();
+      allow create: if isValidId(configId) && isAdmin()
+        && isValidSiteConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(configId) && isAdmin()
+        && isValidSiteConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(configId) && isAdmin();
+    }
+
+    match /customPrograms/{programId} {
+      allow get: if isValidId(programId) && (existing().isVisible == true || isAdmin());
+      allow list: if existing().isVisible == true || isAdmin();
+      allow create: if isValidId(programId) && isAdmin()
+        && isValidCustomProgram(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(programId) && isAdmin()
+        && isValidCustomProgram(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(programId) && isAdmin();
+    }
+
+    match /customSurveys/{surveyId} {
+      allow get: if isValidId(surveyId) && (existing().isPublished == true || isAdmin());
+      allow list: if existing().isPublished == true || isAdmin();
+      allow create: if isValidId(surveyId) && isAdmin()
+        && isValidCustomSurvey(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(surveyId) && isAdmin()
+        && isValidCustomSurvey(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(surveyId) && isAdmin();
+
+      match /responses/{responseId} {
+        allow get: if isValidId(surveyId) && isValidId(responseId) && isVerifiedUser()
+          && (existing().uid == request.auth.uid || isAdmin());
+        allow list: if isValidId(surveyId) && isVerifiedUser()
+          && (existing().uid == request.auth.uid || isAdmin());
+        allow create: if isValidId(surveyId) && isValidId(responseId) && isVerifiedUser()
+          && isValidSurveyResponse(incoming(), surveyId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/customSurveys/$(surveyId));
+        allow update, delete: if false;
+      }
+    }
+
+    match /customPages/{pageId} {
+      allow get: if isValidId(pageId) && (existing().isPublished == true || isAdmin());
+      allow list: if existing().isPublished == true || isAdmin();
+      allow create: if isValidId(pageId) && isAdmin()
+        && isValidCustomPage(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(pageId) && isAdmin()
+        && isValidCustomPage(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(pageId) && isAdmin();
     }
 
     match /cmsRoles/{targetUid} {
       allow get: if isValidId(targetUid) && (isOwner(targetUid) || isAdmin());
       allow list: if isAdmin();
-      allow create, update, delete: if false;
+      allow create: if isValidId(targetUid) && isAdmin()
+        && isValidCmsRole(incoming(), targetUid)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(targetUid) && isAdmin()
+        && isValidCmsRole(incoming(), targetUid)
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(targetUid) && isAdmin();
     }
 
+    match /cmsState/{stateId} {
+      allow get: if isValidId(stateId) && (stateId == 'published' || hasCmsReadRole());
+      allow list: if hasCmsReadRole();
+      allow create: if isValidId(stateId) && hasCmsWriteRole()
+        && isValidCmsState(incoming(), stateId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(stateId) && hasCmsWriteRole()
+        && isValidCmsState(incoming(), stateId)
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(stateId) && isAdmin();
+    }
 
-    function isSpecialist(uid) {
+    match /cmsMedia/{mediaId} {
+      allow get: if isValidId(mediaId);
+      allow list: if hasCmsReadRole();
+      allow create: if isValidId(mediaId) && hasCmsWriteRole()
+        && isValidCmsMedia(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(mediaId) && hasCmsWriteRole()
+        && isValidCmsMedia(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(mediaId) && hasCmsWriteRole();
+    }
+
+    match /cmsVersions/{versionId} {
+      allow get: if isValidId(versionId) && hasCmsReadRole();
+      allow list: if hasCmsReadRole();
+      allow create: if isValidId(versionId) && hasCmsWriteRole()
+        && isValidCmsVersion(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(versionId) && isAdmin();
+    }
+
+    match /cmsAuditLogs/{logId} {
+      allow get: if isValidId(logId) && hasCmsReadRole();
+      allow list: if hasCmsReadRole();
+      allow create: if isValidId(logId) && hasCmsWriteRole()
+        && isValidCmsAudit(incoming())
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // Recovery DZ uses namespaced collections because App-of-rokaya shares
+    // this exact Firestore database and owns the original appointments/CMS schema.
+    function isRecoverySpecialist(uid) {
       return isVerifiedUser()
-        && exists(/databases/$(database)/documents/cmsRoles/$(uid))
-        && get(/databases/$(database)/documents/cmsRoles/$(uid)).data.role == 'specialist'
-        && get(/databases/$(database)/documents/cmsRoles/$(uid)).data.active == true;
+        && exists(/databases/$(database)/documents/users/$(uid))
+        && get(/databases/$(database)/documents/users/$(uid)).data.role == 'specialist'
+        && (!('accountStatus' in get(/databases/$(database)/documents/users/$(uid)).data)
+          || get(/databases/$(database)/documents/users/$(uid)).data.accountStatus == 'active');
     }
 
-    function validCmsState(data, stateKey) {
+    function validRecoveryCmsState(data, stateKey) {
       return data.keys().hasAll([
           'stateKey', 'schemaVersion', 'revision', 'payloadJson', 'updatedBy', 'updatedAt'
         ])
@@ -196,152 +952,131 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
-    function isAppointmentCreate(data) {
+    function validRecoveryAppointment(data) {
       return data.keys().hasAll([
-          'createdByUid', 'centerId', 'centerName', 'contactAlias',
-          'contactPhone', 'consentDataProcessing', 'status', 'createdAt', 'updatedAt'
+          'createdByUid', 'centerId', 'centerName', 'contactAlias', 'contactPhone',
+          'consentDataProcessing', 'status', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'createdByUid', 'centerId', 'centerName', 'contactAlias',
-          'contactPhone', 'consentDataProcessing', 'status', 'createdAt',
-          'updatedAt', 'assignedSpecialistUid'
+          'createdByUid', 'centerId', 'centerName', 'contactAlias', 'contactPhone',
+          'consentDataProcessing', 'status', 'createdAt', 'updatedAt', 'assignedSpecialistUid'
         ])
-        && data.createdByUid == request.auth.uid
-        && data.centerId is string
-        && data.centerId.matches('^[a-zA-Z0-9_-]{1,100}$')
-        && data.centerName is string
-        && data.centerName.size() >= 2
-        && data.centerName.size() <= 180
-        && data.contactAlias is string
-        && data.contactAlias.size() >= 2
-        && data.contactAlias.size() <= 80
-        && data.contactPhone is string
-        && data.contactPhone.size() >= 6
-        && data.contactPhone.size() <= 30
+        && data.createdByUid is string
+        && data.centerId is string && data.centerId.matches('^[a-zA-Z0-9_-]{1,100}$')
+        && data.centerName is string && data.centerName.size() >= 2 && data.centerName.size() <= 180
+        && data.contactAlias is string && data.contactAlias.size() >= 2 && data.contactAlias.size() <= 80
+        && data.contactPhone is string && data.contactPhone.size() >= 6 && data.contactPhone.size() <= 30
         && data.consentDataProcessing == true
-        && data.status == 'requested'
-        && data.createdAt == request.time
-        && data.updatedAt == request.time
-        && (!('assignedSpecialistUid' in data) || data.assignedSpecialistUid == '');
+        && data.status in ['requested', 'accepted', 'declined', 'completed', 'cancelled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('assignedSpecialistUid' in data)
+          || (data.assignedSpecialistUid is string && data.assignedSpecialistUid.size() <= 128));
     }
 
-    function appointmentOwnerCancel() {
-      return isOwner(resource.data.createdByUid)
-        && resource.data.status == 'requested'
-        && request.resource.data.status == 'cancelled'
-        && request.resource.data.updatedAt == request.time
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']);
-    }
-
-    function assignedSpecialistStatusUpdate() {
-      return isSpecialist(request.auth.uid)
-        && resource.data.assignedSpecialistUid == request.auth.uid
-        && request.resource.data.updatedAt == request.time
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
-        && (
-          (resource.data.status == 'requested'
-            && request.resource.data.status in ['accepted', 'declined'])
-          || (resource.data.status == 'accepted'
-            && request.resource.data.status == 'completed')
-        );
-    }
-
-    function adminAppointmentAssignment() {
-      return isAdmin()
-        && request.resource.data.updatedAt == request.time
-        && request.resource.data.assignedSpecialistUid is string
-        && isSpecialist(request.resource.data.assignedSpecialistUid)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'assignedSpecialistUid', 'updatedAt'
-        ]);
-    }
-
-    // CMS is stored as versioned JSON payloads. Public clients read only the
-    // published snapshot; draft mutation and publishing require a verified admin.
-    match /cmsState/{stateKey} {
+    match /recoveryCmsState/{stateKey} {
       allow get: if isValidId(stateKey)
         && ((stateKey == 'published' && isVerifiedUser()) || isAdmin());
-      allow list: if false;
-      allow create, update: if stateKey in ['draft', 'published']
+      allow list: if isAdmin();
+      allow create, update: if isValidId(stateKey)
+        && stateKey in ['draft', 'published']
         && isAdmin()
-        && validCmsState(incoming(), stateKey);
+        && validRecoveryCmsState(incoming(), stateKey);
       allow delete: if false;
     }
 
-    match /cmsAuditLogs/{auditId} {
+    match /recoveryCmsAuditLogs/{auditId} {
       allow get, list: if isAdmin();
       allow create: if isValidId(auditId)
         && isAdmin()
         && incoming().keys().hasAll(['actorUid', 'action', 'targetType', 'targetId', 'createdAt'])
         && incoming().keys().hasOnly(['actorUid', 'action', 'targetType', 'targetId', 'createdAt'])
         && incoming().actorUid == request.auth.uid
-        && incoming().action is string
-        && incoming().action.size() <= 80
-        && incoming().targetType is string
-        && incoming().targetType.size() <= 60
-        && incoming().targetId is string
-        && incoming().targetId.size() <= 128
+        && incoming().action is string && incoming().action.size() <= 80
+        && incoming().targetType is string && incoming().targetType.size() <= 60
+        && incoming().targetId is string && incoming().targetId.size() <= 128
         && incoming().createdAt == request.time;
       allow update, delete: if false;
     }
 
-    match /cmsVersions/{versionId} {
-      allow get, list: if isAdmin();
-      allow create: if isValidId(versionId)
-        && isAdmin()
-        && incoming().keys().hasAll(['actorUid', 'payloadJson', 'createdAt'])
-        && incoming().keys().hasOnly(['actorUid', 'payloadJson', 'createdAt'])
-        && incoming().actorUid == request.auth.uid
-        && incoming().payloadJson is string
-        && incoming().payloadJson.size() <= 950000
-        && incoming().createdAt == request.time;
-      allow update, delete: if false;
-    }
-
-    // Specialist roles are issued by an existing administrator. The browser
-    // cannot create admin privileges or grant a role to itself.
-    match /cmsRoles/{targetUid} {
+    // A dedicated marker records which user roles were provisioned by the
+    // Recovery DZ workflow, allowing safe revocation without touching App roles.
+    match /recoverySpecialistRoles/{targetUid} {
       allow get: if isValidId(targetUid) && (isOwner(targetUid) || isAdmin());
       allow list: if isAdmin();
-      allow create, update: if isValidId(targetUid)
+      allow create: if isValidId(targetUid)
         && isAdmin()
         && request.auth.uid != targetUid
-        && incoming().keys().hasAll(['uid', 'role', 'active', 'assignedBy', 'updatedAt'])
-        && incoming().keys().hasOnly(['uid', 'role', 'active', 'assignedBy', 'updatedAt'])
+        && incoming().keys().hasAll(['uid', 'previousRole', 'assignedBy', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['uid', 'previousRole', 'assignedBy', 'createdAt', 'updatedAt'])
         && incoming().uid == targetUid
-        && incoming().role in ['specialist', 'editor', 'viewer']
-        && incoming().active is bool
+        && incoming().previousRole in ['recovering', 'family']
         && incoming().assignedBy == request.auth.uid
-        && incoming().updatedAt == request.time;
-      allow delete: if isValidId(targetUid) && isAdmin() && request.auth.uid != targetUid;
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/users/$(targetUid))
+        && get(/databases/$(database)/documents/users/$(targetUid)).data.role == 'specialist';
+      allow update: if false;
+      allow delete: if isValidId(targetUid) && isAdmin();
     }
 
-    match /appointments/{appointmentId} {
+    match /recoveryAppointments/{appointmentId} {
       allow get: if isValidId(appointmentId)
+        && isVerifiedUser()
         && (
-          isOwner(resource.data.createdByUid)
+          resource.data.createdByUid == request.auth.uid
           || isAdmin()
-          || (isSpecialist(request.auth.uid)
+          || (isRecoverySpecialist(request.auth.uid)
             && resource.data.assignedSpecialistUid == request.auth.uid)
         );
-
-      allow list: if
-        isOwner(resource.data.createdByUid)
-        || isAdmin()
-        || (isSpecialist(request.auth.uid)
-          && resource.data.assignedSpecialistUid == request.auth.uid);
-
+      allow list: if isVerifiedUser()
+        && (
+          resource.data.createdByUid == request.auth.uid
+          || isAdmin()
+          || (isRecoverySpecialist(request.auth.uid)
+            && resource.data.assignedSpecialistUid == request.auth.uid)
+        );
       allow create: if isValidId(appointmentId)
         && isVerifiedUser()
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['recovering', 'family']
-        && isAppointmentCreate(incoming());
-
-      allow update: if
-        appointmentOwnerCancel()
-        || assignedSpecialistStatusUpdate()
-        || adminAppointmentAssignment();
-
+        && validRecoveryAppointment(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().status == 'requested'
+        && !('assignedSpecialistUid' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && validRecoveryAppointment(incoming())
+        && incoming().createdByUid == resource.data.createdByUid
+        && incoming().centerId == resource.data.centerId
+        && incoming().createdAt == resource.data.createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            resource.data.createdByUid == request.auth.uid
+            && resource.data.status == 'requested'
+            && incoming().status == 'cancelled'
+            && incoming().diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+          || (
+            isRecoverySpecialist(request.auth.uid)
+            && resource.data.assignedSpecialistUid == request.auth.uid
+            && incoming().assignedSpecialistUid == resource.data.assignedSpecialistUid
+            && (
+              (resource.data.status == 'requested' && incoming().status in ['accepted', 'declined'])
+              || (resource.data.status == 'accepted' && incoming().status == 'completed')
+            )
+            && incoming().diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+          || (
+            isAdmin()
+            && incoming().status == resource.data.status
+            && incoming().assignedSpecialistUid is string
+            && isRecoverySpecialist(incoming().assignedSpecialistUid)
+            && incoming().diff(resource.data).affectedKeys().hasOnly(['assignedSpecialistUid', 'updatedAt'])
+          )
+        );
       allow delete: if false;
     }
   }
