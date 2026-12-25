@@ -6,7 +6,7 @@ import {
   registerWithEmail,
   sendPasswordReset,
   signInWithEmail,
- } from "../lib/firebaseRest";
+} from "../lib/firebaseRest";
 import type { AuthSession } from "../lib/firebaseRest";
 
 type AuthMode = "signin" | "signup";
@@ -24,6 +24,8 @@ function authErrorMessage(error: unknown): string {
     INVALID_EMAIL: "صيغة البريد الإلكتروني غير صحيحة.",
     WEAK_PASSWORD: "كلمة المرور ضعيفة. استخدم 8 أحرف على الأقل.",
     INVALID_LOGIN_CREDENTIALS: "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
+    EMAIL_NOT_FOUND: "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
+    INVALID_PASSWORD: "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
     EMAIL_NOT_VERIFIED: "يجب تأكيد البريد الإلكتروني أولاً. أُعيد إرسال رسالة التأكيد إن أمكن.",
     VERIFY_SEND_FAILED: "تم إنشاء الحساب، لكن تعذر إرسال رسالة التأكيد. استخدم إعادة تعيين كلمة المرور أو أعد المحاولة لاحقاً.",
     TOO_MANY_ATTEMPTS_TRY_LATER: "محاولات كثيرة خلال وقت قصير. انتظر قليلاً ثم أعد المحاولة.",
