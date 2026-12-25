@@ -142,7 +142,7 @@ function isLocalizedText(value: unknown): boolean {
   return isRecord(value) && typeof value.ar === "string" && typeof value.fr === "string" && typeof value.en === "string";
 }
 
-function isValidAdminCollection(key: CollectionKey, value: unknown): boolean {
+export function isValidAdminCollection(key: CollectionKey, value: unknown): boolean {
   if (!Array.isArray(value) || value.length === 0) return false;
   const ids = value.map((item) => isRecord(item) ? item.id : null);
   if (!ids.every((id) => typeof id === "string" && id.trim().length > 0) || new Set(ids).size !== ids.length) return false;
