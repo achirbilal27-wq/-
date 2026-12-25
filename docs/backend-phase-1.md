@@ -12,7 +12,7 @@
 
 ## Firebase project configuration
 
-The client currently uses the public web configuration from the reference `App-of-rokaya` project. It may be overridden at build time with:
+The client currently uses the public web configuration from the reference `App-of-rokaya` project: project ID `gen-lang-client-0599184832` and named database `ai-studio-recoverydz-cd128ad0-41df-4647-804a-035aeeabbb64`. It may be overridden at build time with:
 
 ```dotenv
 VITE_FIREBASE_API_KEY=your-firebase-web-api-key
@@ -30,10 +30,10 @@ In Firebase Console for the selected project:
 4. Deploy the included Firestore rules to the same database ID configured above.
 5. To enable the admin panel, create `admins/{firebase-auth-uid}` from Firebase Console for the trusted administrator. The browser cannot create or promote administrator records.
 
-Deploy rules with Firebase CLI after selecting the correct project:
+The reference configuration uses the named Firestore database `ai-studio-recoverydz-cd128ad0-41df-4647-804a-035aeeabbb64`. The `firebase.json` file binds the rules to that exact database. Deploy only that database's rules:
 
 ```bash
-npx firebase-tools deploy --only firestore:rules --project YOUR_FIREBASE_PROJECT_ID
+npx firebase-tools deploy --only firestore:ai-studio-recoverydz-cd128ad0-41df-4647-804a-035aeeabbb64 --project YOUR_FIREBASE_PROJECT_ID
 ```
 
 The repository intentionally does not contain a `.firebaserc` selection: deployment must name the target project explicitly to avoid pushing rules to the wrong Firebase project.
