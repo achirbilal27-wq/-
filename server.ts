@@ -8,6 +8,7 @@ import { GoogleGenAI } from "@google/genai";
 import {
   canTransitionAppointment,
   isValidAdminContent,
+  parseCmsRevision,
   validateAppointmentInput,
 } from "./src/lib/serverValidation";
 
@@ -342,7 +343,10 @@ function parseCmsPayload(document: FirestoreDocument | null): { content: unknown
   const raw = fields.payloadJson;
   if (typeof raw !== "string" || raw.length > 950000) return { content: null, revision: 0 };
   try {
-    return { content: JSON.parse(raw), revision: Number(fields.revision || 0) };
+    const content = JSON.parse(raw);
+    const revision = parseCmsRevision(fields.revision);
+    if (revision === null) throw new ApiError(502, "Stored CMS revision is invalid.");
+    return { content, revision };
   } catch {
     throw new ApiError(502, "Stored CMS content is invalid JSON.");
   }
@@ -368,7 +372,7 @@ const distillPrompt = [
 export function createApp() {
   const app = express();
   app.disable("x-powered-by");
-  app.use(express.json({ limit: "1mb" }));
+  app.use(express.json({ limit: "1mb", strict: true }));
   app.use((req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
@@ -379,7 +383,7 @@ export function createApp() {
   });
 
   const allowedOrigins = new Set(
-    (process.env.ALLOWED_ORIGINS || "https://achirbil27-wq.github.io,http://localhost:3000")
+    (process.env.ALLOWED_ORIGINS || "https://achirbilal27-wq.github.io,http://localhost:3000,http://localhost:5173")
       .split(",").map((origin) => origin.trim()).filter(Boolean)
   );
   app.use((req, res, next) => {
@@ -514,8 +518,8 @@ export function createApp() {
       if (payloadJson.length > 950000) throw new ApiError(413, "CMS content is too large.");
       const current = await firestoreGet(authReq.firebaseIdToken!, "recoveryCmsState/draft");
       const currentRevision = parseCmsPayload(current).revision;
-      const expectedRevision = Number(req.body?.expectedRevision ?? 0);
-      if (!Number.isInteger(expectedRevision) || expectedRevision < 0) {
+      const expectedRevision = req.body?.expectedRevision ?? 0;
+      if (typeof expectedRevision !== "number" || !Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
         throw new ApiError(400, "Draft revision is invalid.");
       }
       if (currentRevision !== expectedRevision) {
@@ -794,6 +798,7 @@ export function createApp() {
           fields: { ...existingFields, status: stringField(nextStatus) },
         },
         updateTransforms: [serverTimestamp("updatedAt")],
+        currentDocument: existing.updateTime ? { updateTime: existing.updateTime } : { exists: false },
       }]);
       res.json({ updated: true, id, status: nextStatus });
     } catch (error) {
@@ -820,14 +825,22 @@ export function createApp() {
       const path = "recoveryAppointments/" + id;
       const existing = await firestoreGet(authReq.firebaseIdToken!, path);
       if (!existing) throw new ApiError(404, "Appointment not found.");
-      const existingFields = { ...(existing.fields || {}) };
-      delete existingFields.updatedAt;
+      const existingFields = decodeFields(existing.fields);
+      if (existingFields.status !== "requested") {
+        throw new ApiError(409, "Only open appointment requests can be assigned.");
+      }
+      if (typeof existingFields.assignedSpecialistUid === "string" && existingFields.assignedSpecialistUid) {
+        throw new ApiError(409, "This appointment is already assigned to a specialist.");
+      }
+      const writeFields = { ...(existing.fields || {}) };
+      delete writeFields.updatedAt;
       await firestoreCommit(authReq.firebaseIdToken!, [{
         update: {
           name: documentName(path),
-          fields: { ...existingFields, assignedSpecialistUid: stringField(specialistUid) },
+          fields: { ...writeFields, assignedSpecialistUid: stringField(specialistUid) },
         },
         updateTransforms: [serverTimestamp("updatedAt")],
+        currentDocument: existing.updateTime ? { updateTime: existing.updateTime } : { exists: false },
       }]);
       res.json({ assigned: true, id, specialistUid });
     } catch (error) {
@@ -857,6 +870,7 @@ export function createApp() {
           fields: { ...existingFields, status: stringField("cancelled") },
         },
         updateTransforms: [serverTimestamp("updatedAt")],
+        currentDocument: existing.updateTime ? { updateTime: existing.updateTime } : { exists: false },
       }]);
       res.json({ cancelled: true, id });
     } catch (error) {
@@ -927,8 +941,15 @@ export function createApp() {
   });
 
   app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    const status = error instanceof ApiError ? error.status : 500;
-    res.status(status).json({ error: error instanceof Error ? error.message : "Unexpected server error." });
+    const parserError = Boolean(error && typeof error === "object" &&
+      "type" in error && (error as { type?: unknown }).type === "entity.parse.failed");
+    const oversizedBody = Boolean(error && typeof error === "object" &&
+      "type" in error && (error as { type?: unknown }).type === "entity.too.large");
+    const status = error instanceof ApiError ? error.status : parserError ? 400 : oversizedBody ? 413 : 500;
+    const message = parserError ? "Request body contains invalid JSON."
+      : oversizedBody ? "Request body exceeds the 1 MB limit."
+      : error instanceof Error ? error.message : "Unexpected server error.";
+    res.status(status).json({ error: message });
   });
 
   return app;
