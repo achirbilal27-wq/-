@@ -22,6 +22,7 @@ const FIREBASE_DATABASE_ID =
   process.env.FIREBASE_DATABASE_ID ||
   process.env.VITE_FIREBASE_DATABASE_ID ||
   "ai-studio-recoverydz-cd128ad0-41df-4647-804a-035aeeabbb64";
+const PRIMARY_ADMIN_EMAIL = "achirbilal10@gmail.com";
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
 const HAS_GEMINI_KEY = Boolean(GEMINI_API_KEY) &&
   !GEMINI_API_KEY.startsWith("YOUR_") &&
@@ -273,7 +274,8 @@ function resourceId(): string {
   return randomUUID().replace(/-/g, "");
 }
 
-async function getRole(token: string, uid: string): Promise<UserRole> {
+async function getRole(token: string, uid: string, email = ""): Promise<UserRole> {
+  if (email.trim().toLowerCase() === PRIMARY_ADMIN_EMAIL) return "admin";
   const [admin, cmsRole, profile] = await Promise.all([
     firestoreGet(token, "admins/" + encodeURIComponent(uid)),
     firestoreGet(token, "cmsRoles/" + encodeURIComponent(uid)),
@@ -291,7 +293,7 @@ async function requireAdmin(req: RequestWithAuth): Promise<void> {
   const user = req.firebaseUser;
   const token = req.firebaseIdToken;
   if (!user || !token) throw new ApiError(401, "Sign-in is required.");
-  const role = await getRole(token, user.uid);
+  const role = await getRole(token, user.uid, user.email);
   req.firebaseRole = role;
   if (role !== "admin") throw new ApiError(403, "Administrator permission is required.");
 }
@@ -445,7 +447,7 @@ export function createApp() {
     try {
       const authReq = req as RequestWithAuth;
       const user = authReq.firebaseUser!;
-      const role = await getRole(authReq.firebaseIdToken!, user.uid);
+      const role = await getRole(authReq.firebaseIdToken!, user.uid, user.email);
       res.json({ uid: user.uid, email: user.email, displayName: user.displayName, role });
     } catch (error) {
       const status = error instanceof ApiError ? error.status : 502;
@@ -648,7 +650,7 @@ export function createApp() {
   app.post("/api/appointments", authenticate, async (req, res) => {
     try {
       const authReq = req as RequestWithAuth;
-      const role = await getRole(authReq.firebaseIdToken!, authReq.firebaseUser!.uid);
+      const role = await getRole(authReq.firebaseIdToken!, authReq.firebaseUser!.uid, authReq.firebaseUser!.email);
       if (role !== "recovering" && role !== "family") {
         throw new ApiError(403, "Only an account holder or family account can submit a visit request.");
       }
