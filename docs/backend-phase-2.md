@@ -7,6 +7,17 @@ This repository is split into two deployable parts:
 
 The API verifies every Firebase ID token with Firebase Identity Toolkit (`accounts:lookup`). All Firestore requests use the caller's ID token, so Firestore Security Rules remain in force; the API does not use a service-account key and does not trust a UID or role supplied in the request body.
 
+## Shared Firebase database compatibility
+
+Recovery DZ and `App-of-rokaya` use the same Firebase project and the same named Firestore database. The deployed rules file is therefore based on the complete `App-of-rokaya` ruleset, with Recovery DZ additions appended. Existing collections such as `appointments`, `specialists`, `cmsState`, `cmsMedia`, `journal`, and `messages` are preserved.
+
+Recovery-specific records use isolated collection names:
+- `recoveryCmsState` and `recoveryCmsAuditLogs` for this platform's compact content editor.
+- `recoveryAppointments` for centre visit requests; it does not share the specialist-session `appointments` schema.
+- `recoverySpecialistRoles` as the explicit admin-granted Recovery DZ specialist approval marker.
+
+Specialist approval accepts an existing recovering/family account, or an App-of-rokaya specialist account with a verified `specialists/spec_<uid>` profile. A self-selected `specialist` profile without that verified record is not sufficient. Revocation restores the account's prior role and removes only the Recovery DZ approval marker.
+
 ## API configuration
 
 Copy `.env.example` to `.env` for local development. Configure these server-side values in the API hosting environment:
@@ -59,7 +70,7 @@ The container listens on `PORT` and exposes `GET /api/health`.
 
 ## Data boundaries
 
-- Journal text, mood notes, personal reflections, and message histories are **not** uploaded.
+- Journal text, mood notes, personal reflections, and message histories are **not** uploaded by the Recovery DZ API. Existing App-of-rokaya journal, chat, and specialist appointment records remain under their original collections and rules.
 - Appointment records contain only a centre identifier/name, a contact alias, a phone number, consent state, status, timestamps, and role assignment.
 - Users can read only their own appointment records. Specialists can read only records assigned to their UID. Admins may manage all records.
 - New accounts remain `recovering`. A trusted administrator provisions a specialist role through the admin workflow; users cannot self-assign it. The administrator enters the target account UID from Firebase Authentication and then assigns each request to an active specialist.
@@ -73,7 +84,7 @@ The container listens on `PORT` and exposes `GET /api/health`.
 4. Deploy the API container and configure server-side environment variables.
 5. Set `VITE_API_BASE_URL` in the Pages build environment.
 6. Verify `/api/health`, sign in with a verified account, and test the admin, user, and specialist permissions.
-7. Provision the first admin document from the trusted Firebase Console. Never create admin records from the browser.
+7. Preserve the existing trusted administrator identity/rules in the shared database. If a new administrator is needed, provision the appropriate admin record from Firebase Console; never create admin records from the browser.
 8. Keep production publication and merge subject to human review.
 
 ## Tests
@@ -84,4 +95,4 @@ bun run lint
 bun run build
 ```
 
-The automated unit tests cover booking consent/input validation, allowed appointment state transitions, and CMS content validation. CI also builds the Docker image and starts it for a health-endpoint smoke test. End-to-end Firebase permission checks and a production sign-in/role smoke test still require access to the configured Firebase project and deployment credentials.
+The automated unit tests cover booking consent/input validation, allowed appointment state transitions, CMS content validation, preservation of App-of-rokaya collection rules, namespaced Recovery collections, and specialist-role authorization guards. CI also builds the Docker image and starts it for a health-endpoint smoke test. End-to-end Firebase permission checks and a production sign-in/role smoke test still require access to the configured Firebase project and deployment credentials.
