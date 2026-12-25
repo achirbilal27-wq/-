@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { ImagePlus, Palette, Search, Settings2, Type, Trash2, Upload } from "lucide-react";
-import { UI_COPY } from "../data/platformData";
+import { HERO_BANNER_IMAGE, UI_COPY } from "../data/platformData";
 import type { Language, LocalizedText } from "../types";
 
 export type AdminInterfaceCopy = typeof UI_COPY;
@@ -31,7 +31,7 @@ export const DEFAULT_ADMIN_SITE_CONFIG: AdminSiteConfig = {
   brandName: "Recovery DZ",
   shortCode: "RDZ",
   tagline: structuredClone(UI_COPY.brandTagline),
-  heroImage: "",
+  heroImage: HERO_BANNER_IMAGE,
   theme: {
     ink: "#0C2B3C",
     muted: "#4B6472",
@@ -60,6 +60,45 @@ function flattenLocalized(value: unknown, path: string[] = []): Array<{ path: st
   return Object.entries(value as Record<string, unknown>).flatMap(([key, child]) =>
     flattenLocalized(child, [...path, key])
   );
+}
+
+
+export function isValidAdminSiteConfig(value: unknown): value is AdminSiteConfig {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const item = value as AdminSiteConfig;
+  const hex = (color: unknown) => typeof color === "string" && /^#[0-9a-fA-F]{6}$/.test(color);
+  return typeof item.brandName === "string" && item.brandName.length <= 80
+    && typeof item.shortCode === "string" && item.shortCode.length <= 16
+    && isLocalized(item.tagline)
+    && typeof item.heroImage === "string" && item.heroImage.length <= 280000
+    && (item.heroImage === "" || /^https?:\\/\\//i.test(item.heroImage) || /^data:image\\/(png|jpeg|webp);base64,/i.test(item.heroImage))
+    && Boolean(item.theme) && hex(item.theme.ink) && hex(item.theme.muted)
+    && hex(item.theme.subtle) && hex(item.theme.gold) && hex(item.theme.onDark) && hex(item.theme.primary)
+    && Array.isArray(item.homeSections) && item.homeSections.length <= 20
+    && item.homeSections.every((section) => section && typeof section.id === "string"
+      && section.id.length <= 60 && isLocalized(section.label) && typeof section.enabled === "boolean")
+    && new Set(item.homeSections.map((section) => section.id)).size === item.homeSections.length;
+}
+
+export function isValidAdminMediaAssets(value: unknown): value is AdminMediaAsset[] {
+  if (!Array.isArray(value) || value.length > 100) return false;
+  const ids = value.map((asset) => asset && typeof asset === "object" ? (asset as AdminMediaAsset).id : null);
+  return ids.every((id) => typeof id === "string" && id.length > 0 && id.length <= 100)
+    && new Set(ids).size === ids.length
+    && value.every((asset) => {
+      if (!asset || typeof asset !== "object") return false;
+      const item = asset as AdminMediaAsset;
+      return typeof item.name === "string" && item.name.length <= 120
+        && typeof item.src === "string" && item.src.length <= 280000
+        && (/^https?:\\/\\//i.test(item.src) || /^data:image\\/(png|jpeg|webp);base64,/i.test(item.src));
+    });
+}
+
+export function isValidAdminInterfaceCopy(value: unknown): value is AdminInterfaceCopy {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const actual = flattenLocalized(value).map((row) => row.path.join(".")).sort();
+  const expected = flattenLocalized(UI_COPY).map((row) => row.path.join(".")).sort();
+  return actual.length === expected.length && actual.every((path, index) => path === expected[index]);
 }
 
 function setNestedValue<T>(source: T, path: string[], value: unknown): T {
