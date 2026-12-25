@@ -72,7 +72,21 @@ function resolveElementPath(root: HTMLElement, path: number[]): HTMLElement | nu
 }
 
 function applyText(el: HTMLElement, value: string) {
-  const directTextNodes = Array.from(el.childNodes).filter((node) => node.nodeType === Node.TEXT_NODE);
+  const childNodes = Array.from(el.childNodes);
+  const onlyTextAndBreaks = childNodes.every(
+    (node) => node.nodeType === Node.TEXT_NODE || (node instanceof HTMLElement && node.tagName === "BR")
+  );
+  if (onlyTextAndBreaks && childNodes.some((node) => node instanceof HTMLElement && node.tagName === "BR")) {
+    const parts = value.split(/\r?\n/);
+    const rebuilt: Node[] = [];
+    parts.forEach((part, index) => {
+      rebuilt.push(document.createTextNode(part));
+      if (index < parts.length - 1) rebuilt.push(document.createElement("br"));
+    });
+    el.replaceChildren(...rebuilt);
+    return;
+  }
+  const directTextNodes = childNodes.filter((node) => node.nodeType === Node.TEXT_NODE);
   if (directTextNodes.length > 0) {
     directTextNodes[0].textContent = value;
     directTextNodes.slice(1).forEach((node) => node.parentNode?.removeChild(node));
@@ -89,8 +103,7 @@ function routeKey(route: string, language: Language, path: number[]) {
 
 function getDirectText(el: HTMLElement): string {
   return Array.from(el.childNodes)
-    .filter((node) => node.nodeType === Node.TEXT_NODE)
-    .map((node) => node.textContent || "")
+    .map((node) => node.nodeType === Node.TEXT_NODE ? node.textContent || "" : node instanceof HTMLElement && node.tagName === "BR" ? "\n" : "")
     .join("");
 }
 
@@ -295,7 +308,14 @@ export function AdminDashboard({
       const y = Math.round(drag.baseY + event.clientY - drag.startY);
       drag.element.classList.remove("recovery-admin-dragging");
       drag.element.style.translate = x + "px " + y + "px";
-      setPatches((prev) => ({ ...prev, [drag.key]: { ...(prev[drag.key] || {}), x, y } }));
+      const previousPatch = patches[drag.key] || {};
+      const original = previousPatch.original || {
+        color: drag.element.style.color,
+        fontFamily: drag.element.style.fontFamily,
+        translate: drag.element.style.translate,
+        order: drag.element.style.order,
+      };
+      setPatches((prev) => ({ ...prev, [drag.key]: { ...previousPatch, original, x, y } }));
       dragRef.current = null;
       setMessage(isArabic ? "تم حفظ موقع العنصر." : "Element position saved.");
     };
