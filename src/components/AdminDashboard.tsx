@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Download, Eye, FileJson, Move, Palette, RotateCcw, Save, Settings2, Type, Upload, X } from "lucide-react";
-import { Language, NewsArticle, RecoveryProgram, ServiceItem, TreatmentCenter } from "../types";
+import { FAQItem, Language, NewsArticle, RecoveryProgram, ServiceItem, TreatmentCenter } from "../types";
 
 export interface AdminContent {
   programs: RecoveryProgram[];
   centers: TreatmentCenter[];
   services: ServiceItem[];
   news: NewsArticle[];
+  faqs: FAQItem[];
 }
 
 type CollectionKey = keyof AdminContent;
@@ -29,6 +30,7 @@ const COLLECTIONS: { key: CollectionKey; label: string; labelEn: string }[] = [
   { key: "centers", label: "مراكز العلاج والمرافقة", labelEn: "Care centers" },
   { key: "services", label: "الخدمات", labelEn: "Services" },
   { key: "news", label: "الأخبار", labelEn: "News" },
+  { key: "faqs", label: "الأسئلة الشائعة", labelEn: "FAQs" },
 ];
 const FONTS = [
   { value: "", label: "الخط الأصلي" },
