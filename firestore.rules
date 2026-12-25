@@ -1002,6 +1002,20 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    match /recoveryCmsVersions/{versionId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(versionId)
+        && isAdmin()
+        && incoming().keys().hasAll(['versionId', 'revision', 'payloadJson', 'actorUid', 'createdAt'])
+        && incoming().keys().hasOnly(['versionId', 'revision', 'payloadJson', 'actorUid', 'createdAt'])
+        && incoming().versionId == versionId
+        && incoming().revision is int && incoming().revision >= 1
+        && incoming().payloadJson is string && incoming().payloadJson.size() <= 950000
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
     // A dedicated marker records which user roles were provisioned by the
     // Recovery DZ workflow, allowing safe revocation without touching App roles.
     match /recoverySpecialistRoles/{targetUid} {
