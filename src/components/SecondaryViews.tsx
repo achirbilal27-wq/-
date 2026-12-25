@@ -27,6 +27,7 @@ import {
   TREATMENT_CENTERS,
   t,
 } from "../data/platformData";
+import { createAppointmentRequest } from "../lib/apiClient";
 import {
   FAQItem,
   Language,
@@ -353,10 +354,12 @@ export function CentersView({
   language,
   initialSelectedId,
   centers = TREATMENT_CENTERS,
+  accessToken,
 }: {
   language: Language;
   initialSelectedId?: string | null;
   centers?: TreatmentCenter[];
+  accessToken: string;
 }) {
   const [query, setQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<"all" | TreatmentCenter["type"]>("all");
@@ -364,6 +367,11 @@ export function CentersView({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [bookingCenter, setBookingCenter] = useState<TreatmentCenter | null>(null);
   const [bookingSent, setBookingSent] = useState(false);
+  const [bookingAlias, setBookingAlias] = useState("");
+  const [bookingPhone, setBookingPhone] = useState("");
+  const [bookingConsent, setBookingConsent] = useState(false);
+  const [bookingSubmitting, setBookingSubmitting] = useState(false);
+  const [bookingError, setBookingError] = useState("");
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -554,6 +562,10 @@ export function CentersView({
                         onClick={() => {
                           setBookingCenter(center);
                           setBookingSent(false);
+                          setBookingAlias("");
+                          setBookingPhone("");
+                          setBookingConsent(false);
+                          setBookingError("");
                         }}
                         className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#17904B] hover:bg-[#12783E] text-white cursor-pointer whitespace-nowrap"
                       >
@@ -617,15 +629,36 @@ export function CentersView({
               </div>
             ) : (
               <form
-                onSubmit={(e) => {
+                onSubmit={async (e) => {
                   e.preventDefault();
-                  setBookingSent(true);
+                  if (!bookingCenter || bookingSubmitting) return;
+                  setBookingSubmitting(true);
+                  setBookingError("");
+                  try {
+                    await createAppointmentRequest(accessToken, {
+                      centerId: bookingCenter.id,
+                      centerName: t(bookingCenter.name, language),
+                      contactAlias: bookingAlias,
+                      contactPhone: bookingPhone,
+                      consentDataProcessing: true,
+                    });
+                    setBookingSent(true);
+                  } catch (error) {
+                    setBookingError(error instanceof Error ? error.message : "تعذر إرسال طلب الموعد.");
+                  } finally {
+                    setBookingSubmitting(false);
+                  }
                 }}
                 className="mt-4 space-y-3"
               >
                 <input
                   required
+                  minLength={2}
+                  maxLength={80}
+                  value={bookingAlias}
+                  onChange={(e) => setBookingAlias(e.target.value)}
                   type="text"
+                  autoComplete="given-name"
                   placeholder={
                     language === "ar"
                       ? "الاسم المستعار أو الأول"
@@ -637,7 +670,12 @@ export function CentersView({
                 />
                 <input
                   required
+                  minLength={6}
+                  maxLength={30}
+                  value={bookingPhone}
+                  onChange={(e) => setBookingPhone(e.target.value)}
                   type="tel"
+                  autoComplete="tel"
                   placeholder={
                     language === "ar"
                       ? "رقم الهاتف للتواصل السري"
@@ -647,6 +685,27 @@ export function CentersView({
                   }
                   className="w-full rounded-xl border border-[#D4E2E4] bg-[#F8FCFD] px-3.5 py-2.5 text-sm"
                 />
+                <label className="flex items-start gap-2 text-xs leading-relaxed text-[#4B6472]">
+                  <input
+                    required
+                    type="checkbox"
+                    checked={bookingConsent}
+                    onChange={(e) => setBookingConsent(e.target.checked)}
+                    className="mt-0.5 accent-[#17904B]"
+                  />
+                  <span>
+                    {language === "ar"
+                      ? "أوافق على استخدام الاسم المستعار ورقم الهاتف لإرسال طلب الموعد والتواصل بشأنه فقط."
+                      : language === "fr"
+                      ? "J’accepte que mon pseudonyme et mon téléphone soient utilisés uniquement pour traiter cette demande."
+                      : "I agree to use my alias and phone number only to process this visit request."}
+                  </span>
+                </label>
+                {bookingError && (
+                  <p role="alert" className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700">
+                    {bookingError}
+                  </p>
+                )}
                 <div className="flex gap-2.5 pt-2">
                   <button
                     type="button"
@@ -657,9 +716,12 @@ export function CentersView({
                   </button>
                   <button
                     type="submit"
-                    className="flex-1 py-2.5 rounded-xl bg-[#17904B] hover:bg-[#12783E] text-white text-sm font-semibold cursor-pointer"
+                    disabled={!bookingConsent || bookingSubmitting}
+                    className="flex-1 py-2.5 rounded-xl bg-[#17904B] hover:bg-[#12783E] text-white text-sm font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    {language === "ar" ? "إرسال الطلب" : "Submit"}
+                    {bookingSubmitting
+                      ? (language === "ar" ? "جارٍ الإرسال..." : "Sending...")
+                      : language === "ar" ? "إرسال الطلب" : "Submit"}
                   </button>
                 </div>
               </form>
