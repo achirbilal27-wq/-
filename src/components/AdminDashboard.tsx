@@ -149,7 +149,7 @@ function isValidAdminCollection(key: CollectionKey, value: unknown): boolean {
   if (key === "programs") return value.every((item) => isRecord(item)
     && isLocalizedText(item.title) && isLocalizedText(item.subtitle) && isLocalizedText(item.description)
     && [item.cardBg, item.btnBg, item.btnHover, item.iconColor, item.accentText, item.borderColor].every((field) => typeof field === "string")
-    && Array.isArray(item.modules) && item.modules.every((module) => isRecord(module)
+    && Array.isArray(item.modules) && item.modules.length > 0 && item.modules.every((module) => isRecord(module)
       && typeof module.id === "string" && isLocalizedText(module.title) && isLocalizedText(module.description)
       && typeof module.durationMinutes === "number" && Number.isFinite(module.durationMinutes)
       && ["video", "exercise", "reading", "reflection"].includes(String(module.category))));
@@ -166,7 +166,7 @@ function isValidAdminCollection(key: CollectionKey, value: unknown): boolean {
     && isLocalizedText(item.eligibility) && typeof item.contactLine === "string");
   if (key === "news") return value.every((item) => isRecord(item)
     && isLocalizedText(item.title) && isLocalizedText(item.subtitle) && isLocalizedText(item.body)
-    && isLocalizedText(item.date) && (item.image === undefined || typeof item.image === "string"));
+    && isLocalizedText(item.date) && (item.image === undefined || isSafeImageSource(item.image)));
   return value.every((item) => isRecord(item) && isLocalizedText(item.q) && isLocalizedText(item.a));
 }
 
