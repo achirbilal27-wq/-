@@ -65,6 +65,7 @@ export function isValidAdminCollection(key: AdminCollectionKey, value: unknown):
       Array.isArray(item.modules) &&
       item.modules.length > 0 &&
       item.modules.length <= 100 &&
+      new Set(item.modules.map((module) => isRecord(module) ? module.id : null)).size === item.modules.length &&
       item.modules.every((module) =>
         isRecord(module) &&
         typeof module.id === "string" &&
@@ -133,6 +134,11 @@ export function isValidAdminContent(value: unknown): value is AdminContent {
     keys.every((key) => isValidAdminCollection(key, value[key]));
 }
 
+export function parseCmsRevision(value: unknown): number | null {
+  if (value === undefined) return 0;
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
 export interface AppointmentInput {
   centerId: string;
   centerName: string;
@@ -148,6 +154,8 @@ export function validateAppointmentInput(value: unknown): AppointmentInput | nul
   if (typeof centerName !== "string" || centerName.trim().length < 2 || centerName.length > 180) return null;
   if (typeof contactAlias !== "string" || contactAlias.trim().length < 2 || contactAlias.length > 80) return null;
   if (typeof contactPhone !== "string" || !/^[+0-9() .-]{6,30}$/.test(contactPhone.trim())) return null;
+  const phoneDigits = contactPhone.replace(/\D/g, "");
+  if (phoneDigits.length < 7 || phoneDigits.length > 15) return null;
   if (consentDataProcessing !== true) return null;
   return {
     centerId,
