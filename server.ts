@@ -95,10 +95,11 @@ function isPublishedCentre(content: unknown, centerId: string, suppliedName: str
   if (!isRecord(content) || !Array.isArray(content.centers)) return false;
   const centre = content.centers.find((item) => isRecord(item) && item.id === centerId);
   if (!isRecord(centre) || !isRecord(centre.name)) return false;
-  return ["ar", "fr", "en"].some((language) =>
-    typeof centre.name[language] === "string" &&
-    centre.name[language] === suppliedName
-  );
+  const localizedName = centre.name;
+  return ["ar", "fr", "en"].some((language) => {
+    const candidate = localizedName[language];
+    return typeof candidate === "string" && candidate === suppliedName;
+  });
 }
 
 function bearerToken(req: Request): string | null {
