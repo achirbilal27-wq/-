@@ -44,8 +44,8 @@ const FONTS = [
 function readPatches(): PatchMap {
   try {
     const raw = localStorage.getItem(PATCH_STORAGE_KEY);
-    const parsed = raw ? JSON.parse(raw) : {};
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    const parsed: unknown = raw ? JSON.parse(raw) : {};
+    return isSafePatchMap(parsed) ? parsed : {};
   } catch {
     return {};
   }
@@ -134,15 +134,70 @@ function getEditableTarget(target: EventTarget | null): HTMLElement | null {
     || target.closest("section,article,header,footer,aside") as HTMLElement | null;
 }
 
-function safeAdminContent(value: unknown): value is AdminContent {
-  if (!value || typeof value !== "object") return false;
-  const candidate = value as Record<string, unknown>;
-  return COLLECTIONS.every((item) => {
-    const records = candidate[item.key];
-    if (!Array.isArray(records) || records.length === 0) return false;
-    const ids = records.map((record: { id?: unknown }) => record?.id);
-    return ids.every((id: unknown) => typeof id === "string" && id.trim().length > 0)
-      && new Set(ids).size === ids.length;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function isLocalizedText(value: unknown): boolean {
+  return isRecord(value) && typeof value.ar === "string" && typeof value.fr === "string" && typeof value.en === "string";
+}
+
+function isValidAdminCollection(key: CollectionKey, value: unknown): boolean {
+  if (!Array.isArray(value) || value.length === 0) return false;
+  const ids = value.map((item) => isRecord(item) ? item.id : null);
+  if (!ids.every((id) => typeof id === "string" && id.trim().length > 0) || new Set(ids).size !== ids.length) return false;
+  if (key === "programs") return value.every((item) => isRecord(item)
+    && isLocalizedText(item.title) && isLocalizedText(item.subtitle) && isLocalizedText(item.description)
+    && [item.cardBg, item.btnBg, item.btnHover, item.iconColor, item.accentText, item.borderColor].every((field) => typeof field === "string")
+    && Array.isArray(item.modules) && item.modules.every((module) => isRecord(module)
+      && typeof module.id === "string" && isLocalizedText(module.title) && isLocalizedText(module.description)
+      && typeof module.durationMinutes === "number" && Number.isFinite(module.durationMinutes)
+      && ["video", "exercise", "reading", "reflection"].includes(String(module.category))));
+  if (key === "centers") return value.every((item) => isRecord(item)
+    && isLocalizedText(item.name) && isLocalizedText(item.wilaya) && isLocalizedText(item.address) && isLocalizedText(item.hours)
+    && typeof item.wilayaCode === "string" && typeof item.phone === "string"
+    && ["public", "association", "hospital"].includes(String(item.type))
+    && Array.isArray(item.specialties) && item.specialties.every(isLocalizedText)
+    && typeof item.mapX === "number" && Number.isFinite(item.mapX)
+    && typeof item.mapY === "number" && Number.isFinite(item.mapY));
+  if (key === "services") return value.every((item) => isRecord(item)
+    && ["psychological", "social", "family", "legal"].includes(String(item.category))
+    && isLocalizedText(item.title) && isLocalizedText(item.summary) && isLocalizedText(item.details)
+    && isLocalizedText(item.eligibility) && typeof item.contactLine === "string");
+  if (key === "news") return value.every((item) => isRecord(item)
+    && isLocalizedText(item.title) && isLocalizedText(item.subtitle) && isLocalizedText(item.body)
+    && isLocalizedText(item.date) && (item.image === undefined || typeof item.image === "string"));
+  return value.every((item) => isRecord(item) && isLocalizedText(item.q) && isLocalizedText(item.a));
+}
+
+export function isValidAdminContent(value: unknown): value is AdminContent {
+  if (!isRecord(value)) return false;
+  return COLLECTIONS.every((item) => isValidAdminCollection(item.key, value[item.key]));
+}
+
+function isSafeImageSource(value: unknown): value is string {
+  if (typeof value !== "string" || !value.trim()) return false;
+  if (/^data:image\/(png|jpeg|jpg|webp|gif|avif);base64,/i.test(value)) return true;
+  try {
+    const url = new URL(value, window.location.origin);
+    return url.protocol === "https:" || url.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+function isSafePatchMap(value: unknown): value is PatchMap {
+  if (!isRecord(value)) return false;
+  return Object.entries(value).every(([key, patch]) => {
+    if (!key.includes(":") || !isRecord(patch)) return false;
+    if (patch.text !== undefined && typeof patch.text !== "string") return false;
+    if (patch.src !== undefined && !isSafeImageSource(patch.src)) return false;
+    if (patch.color !== undefined && (typeof patch.color !== "string" || !/^#[0-9a-f]{6}$/i.test(patch.color))) return false;
+    if (patch.fontFamily !== undefined && !FONTS.some((font) => font.value !== "" && font.value === patch.fontFamily)) return false;
+    for (const coordinate of ["x", "y", "order"] as const) {
+      if (patch[coordinate] !== undefined && (typeof patch[coordinate] !== "number" || !Number.isFinite(patch[coordinate]) || Math.abs(patch[coordinate]) > 10000)) return false;
+    }
+    return patch.original === undefined || isRecord(patch.original);
   });
 }
 
@@ -220,7 +275,7 @@ export function AdminDashboard({
       const element = resolveElementPath(root, path);
       if (!element || element.closest(".recovery-admin-layer")) return;
       if (patch.text !== undefined && !(element instanceof HTMLImageElement)) applyText(element, patch.text);
-      if (element instanceof HTMLImageElement && patch.src) element.src = patch.src;
+      if (element instanceof HTMLImageElement && isSafeImageSource(patch.src)) element.src = patch.src;
       if (patch.color) element.style.color = patch.color;
       if (patch.fontFamily) element.style.fontFamily = patch.fontFamily;
       if (patch.x !== undefined || patch.y !== undefined) element.style.translate = (patch.x || 0) + "px " + (patch.y || 0) + "px";
@@ -347,6 +402,10 @@ export function AdminDashboard({
       translate: element.style.translate,
       order: element.style.order,
     };
+    if (selected.kind === "image" && !isSafeImageSource(draftImage)) {
+      setMessage(isArabic ? "أدخل رابط صورة HTTP/HTTPS صالحاً أو ارفع صورة من جهازك." : "Use a valid HTTP/HTTPS image URL or upload an image.");
+      return;
+    }
     const nextPatch: VisualPatch = {
       original,
       text: selected.kind === "text" ? draftText : undefined,
@@ -406,7 +465,8 @@ export function AdminDashboard({
         const context = canvas.getContext("2d");
         if (!context) return;
         context.drawImage(image, 0, 0, canvas.width, canvas.height);
-        setDraftImage(canvas.toDataURL("image/jpeg", 0.86));
+        const outputType = file.type === "image/png" ? "image/png" : "image/jpeg";
+        setDraftImage(outputType === "image/png" ? canvas.toDataURL(outputType) : canvas.toDataURL(outputType, 0.86));
       };
       image.src = String(reader.result || "");
     };
@@ -416,11 +476,8 @@ export function AdminDashboard({
   const saveCollection = () => {
     try {
       const parsed = JSON.parse(jsonDraft);
-      if (!Array.isArray(parsed)) throw new Error("يجب أن تكون البيانات مصفوفة JSON.");
-      const ids = parsed.map((item: { id?: unknown }) => item?.id).filter((id: unknown) => typeof id === "string");
-      if (parsed.length === 0) throw new Error("يجب ألا تكون مجموعة المحتوى فارغة.");
-      if (ids.length !== parsed.length || new Set(ids).size !== ids.length) {
-        throw new Error("يجب أن يحتوي كل عنصر على معرّف id نصي وفريد.");
+      if (!isValidAdminCollection(collection, parsed)) {
+        throw new Error("بنية المجموعة غير صالحة. تحقق من الحقول متعددة اللغات والمعرّفات والحقول المطلوبة.");
       }
       onContentChange({ ...content, [collection]: parsed } as AdminContent);
       setJsonError("");
@@ -446,8 +503,8 @@ export function AdminDashboard({
       if (parsed?.format !== "recovery-dz-admin-backup" || parsed?.version !== 1) {
         throw new Error("ملف النسخة الاحتياطية غير متوافق.");
       }
-      if (!safeAdminContent(parsed.content)) throw new Error("بيانات المحتوى غير مكتملة.");
-      if (!parsed.visualPatches || typeof parsed.visualPatches !== "object" || Array.isArray(parsed.visualPatches)) {
+      if (!isValidAdminContent(parsed.content)) throw new Error("بيانات المحتوى غير مكتملة أو غير متوافقة مع Recovery DZ.");
+      if (!isSafePatchMap(parsed.visualPatches)) {
         throw new Error("بيانات تنسيق العناصر غير صالحة.");
       }
       onContentChange(parsed.content);
