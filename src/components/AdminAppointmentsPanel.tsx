@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { assignAppointment, loadAdminAppointments, provisionSpecialist } from "../lib/apiClient";
+import { assignAppointment, loadAdminAppointments, provisionSpecialist, removeSpecialistRole } from "../lib/apiClient";
 import type { AppointmentRecord } from "../lib/apiClient";
 import type { Language } from "../types";
 import { X, RefreshCw, UserPlus, CalendarCheck, ShieldCheck } from "lucide-react";
@@ -51,6 +51,28 @@ export function AdminAppointmentsPanel({
       setSpecialistUid("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "تعذر تفعيل صلاحية المختص.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRevoke = async () => {
+    const uid = specialistUid.trim();
+    if (!uid || busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const result = await removeSpecialistRole(accessToken, uid);
+      setMessage(
+        isArabic
+          ? "تم سحب اعتماد Recovery DZ وإعادة الدور السابق: " + result.restoredRole
+          : "Recovery DZ role removed. Restored role: " + result.restoredRole
+      );
+      setSpecialistUid("");
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "تعذر سحب اعتماد المختص.");
     } finally {
       setBusy(false);
     }
@@ -117,9 +139,14 @@ export function AdminAppointmentsPanel({
                 placeholder="Firebase UID"
                 className="flex-1 rounded-xl border border-[#ccdcde] bg-[#f7fbfc] px-3 py-2.5 text-sm font-mono"
               />
-              <button type="submit" disabled={busy} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0d6241] text-white px-4 py-2.5 text-sm font-bold disabled:opacity-50">
-                <UserPlus className="w-4 h-4" />{isArabic ? "تفعيل الدور" : "Grant role"}
-              </button>
+                      <div className="flex gap-2">
+                <button type="submit" disabled={busy} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0d6241] text-white px-4 py-2.5 text-sm font-bold disabled:opacity-50">
+                  <UserPlus className="w-4 h-4" />{isArabic ? "تفعيل الدور" : "Grant role"}
+                </button>
+                <button type="button" onClick={() => void handleRevoke()} disabled={busy || !specialistUid.trim()} className="rounded-xl bg-[#f9eceb] text-[#9c3434] px-4 py-2.5 text-sm font-bold disabled:opacity-50">
+                  {isArabic ? "سحب الاعتماد" : "Revoke"}
+                </button>
+              </div>
             </div>
           </form>
 
