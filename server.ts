@@ -650,11 +650,12 @@ export function createApp() {
     try {
       const authReq = req as RequestWithAuth;
       const id = safeString(req.params.id, 100);
-      const nextStatus = safeString(req.body?.status, 20);
+      const nextStatusValue = safeString(req.body?.status, 20);
       if (!id || !/^[a-zA-Z0-9_-]+$/.test(id) ||
-          !["accepted", "declined", "completed"].includes(String(nextStatus))) {
+          !nextStatusValue || !["accepted", "declined", "completed"].includes(nextStatusValue)) {
         throw new ApiError(400, "Appointment ID or status is invalid.");
       }
+      const nextStatus = nextStatusValue as "accepted" | "declined" | "completed";
       const path = "appointments/" + id;
       const existing = await firestoreGet(authReq.firebaseIdToken!, path);
       if (!existing) throw new ApiError(404, "Appointment not found.");
@@ -664,7 +665,7 @@ export function createApp() {
       }
       if (!canTransitionAppointment(
         fields.status as "requested" | "accepted" | "declined" | "completed" | "cancelled",
-        nextStatus as "accepted" | "declined" | "completed",
+        nextStatus,
         "specialist"
       )) throw new ApiError(409, "This appointment status transition is not allowed.");
       const existingFields = { ...(existing.fields || {}) };
