@@ -212,6 +212,10 @@ export function AdminControlStudio({
       setNotice("أدخل رابط صورة HTTP/HTTPS صالحاً أو ارفع صورة من جهازك.");
       return;
     }
+    if (mediaAssets.length >= 100) {
+      setNotice("وصلت مكتبة الوسائط إلى الحد الأقصى وهو 100 صورة.");
+      return;
+    }
     if (src.length > 280000) {
       setNotice("حجم الصورة يتجاوز الحد المسموح لمكتبة الوسائط.");
       return;
@@ -222,7 +226,7 @@ export function AdminControlStudio({
       return;
     }
     const id = "media_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 7);
-    onMediaAssetsChange([...mediaAssets, { id, name: name.trim() || "صورة جديدة", src }]);
+    onMediaAssetsChange([...mediaAssets, { id, name: (name.trim() || "صورة جديدة").slice(0, 120), src }]);
     setAssetUrl("");
     setAssetName("");
     setNotice("أضيفت الصورة إلى مكتبة الوسائط. ستُحفظ مع مسودة المنصة.");
