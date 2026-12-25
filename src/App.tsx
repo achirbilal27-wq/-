@@ -1279,7 +1279,13 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
             />
           )}
 
-          {route === "support" && <SupportView language={lang} />}
+          {route === "support" && (
+            <SupportView
+              language={lang}
+              accessToken={session.idToken}
+              onBrowseCenters={() => navigate("centers")}
+            />
+          )}
 
           {route === "specialist" && accountRole === "specialist" && (
             <SpecialistInbox accessToken={session.idToken} language={lang} />
