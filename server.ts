@@ -837,7 +837,8 @@ export function createApp() {
         model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
         contents: message,
         config: {
-          systemInstruction: distillPrompt + "\nRespond in " + language + ".",
+          systemInstruction: distillPrompt + "\nRespond in " + language + ". Limit the answer to platform navigation and general service information. Do not ask for personal details.",
+          maxOutputTokens: 420,
         },
       });
       res.json({ reply: response.text?.trim() || "" });
@@ -849,7 +850,10 @@ export function createApp() {
 
   app.post("/api/calm-card", authenticate, async (req, res) => {
     try {
-      const theme = safeString(req.body?.theme, 60) || "hope";
+      const themeValue = safeString(req.body?.theme, 60) || "hope";
+      const theme = ["hope", "patience", "new_step", "self_care"].includes(themeValue)
+        ? themeValue
+        : "hope";
       const language = ["ar", "fr", "en"].includes(req.body?.language) ? req.body.language : "ar";
       if (!HAS_GEMINI_KEY) throw new ApiError(503, "Calm-card generator is not configured.");
       const ai = new GoogleGenAI({ apiKey: GEMINI_API_KEY });
@@ -860,6 +864,7 @@ export function createApp() {
         config: {
           systemInstruction: distillPrompt + " Never make health claims. Return valid JSON only.",
           responseMimeType: "application/json",
+          maxOutputTokens: 240,
         },
       });
       let card: { headline?: string; subline?: string } = {};
