@@ -68,6 +68,8 @@ import {
 import { EditableSvgStudio } from "./components/EditableSvgStudio";
 import { AdminDashboard, isValidAdminContent, isValidVisualPatchMap } from "./components/AdminDashboard";
 import type { PatchMap } from "./components/AdminDashboard";
+import { DEFAULT_ADMIN_SITE_CONFIG, isValidAdminInterfaceCopy, isValidAdminMediaAssets, isValidAdminSiteConfig } from "./components/AdminControlStudio";
+import type { AdminInterfaceCopy, AdminMediaAsset, AdminSiteConfig } from "./components/AdminControlStudio";
 import { AdminAppointmentsPanel } from "./components/AdminAppointmentsPanel";
 import { SpecialistInbox } from "./components/SpecialistInbox";
 import type { AdminContent } from "./components/AdminDashboard";
@@ -101,15 +103,18 @@ function loadAdminContent(): AdminContent {
   };
 }
 
-function unpackRecoveryCmsPayload(value: unknown): { content: unknown; visualPatches: PatchMap } {
+function unpackRecoveryCmsPayload(value: unknown): { content: unknown; visualPatches: PatchMap; siteConfig: AdminSiteConfig; interfaceCopy: AdminInterfaceCopy; mediaAssets: AdminMediaAsset[] } {
   if (value && typeof value === "object" && !Array.isArray(value) && "content" in value) {
     const envelope = value as { content?: unknown; visualPatches?: unknown };
     return {
       content: envelope.content,
       visualPatches: isValidVisualPatchMap(envelope.visualPatches) ? envelope.visualPatches : {},
+      siteConfig: isValidAdminSiteConfig(envelope.siteConfig) ? envelope.siteConfig : structuredClone(DEFAULT_ADMIN_SITE_CONFIG),
+      interfaceCopy: isValidAdminInterfaceCopy(envelope.interfaceCopy) ? envelope.interfaceCopy : structuredClone(UI_COPY),
+      mediaAssets: isValidAdminMediaAssets(envelope.mediaAssets) ? envelope.mediaAssets : [],
     };
   }
-  return { content: value, visualPatches: {} };
+  return { content: value, visualPatches: {}, siteConfig: structuredClone(DEFAULT_ADMIN_SITE_CONFIG), interfaceCopy: structuredClone(UI_COPY), mediaAssets: [] };
 }
 const DEFAULT_PREFS: UserPreferences = {
   displayName: "",
@@ -167,6 +172,9 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
   const [adminOpen, setAdminOpen] = useState(false);
   const [adminContent, setAdminContent] = useState<AdminContent>(loadAdminContent);
   const [visualPatches, setVisualPatches] = useState<PatchMap>({});
+  const [siteConfig, setSiteConfig] = useState<AdminSiteConfig>(() => structuredClone(DEFAULT_ADMIN_SITE_CONFIG));
+  const [interfaceCopy, setInterfaceCopy] = useState<AdminInterfaceCopy>(() => structuredClone(UI_COPY));
+  const [mediaAssets, setMediaAssets] = useState<AdminMediaAsset[]>([]);
   const [adminWorkflowOpen, setAdminWorkflowOpen] = useState(false);
   const [accountRole, setAccountRole] = useState<"recovering" | "family" | "specialist" | "admin">(isAdmin ? "admin" : "recovering");
   const [cmsLoadReady, setCmsLoadReady] = useState(false);
@@ -332,6 +340,9 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
           setAdminContent(resolvedPayload.content);
         }
         setVisualPatches(resolvedPayload.visualPatches);
+        setSiteConfig(resolvedPayload.siteConfig);
+        setInterfaceCopy(resolvedPayload.interfaceCopy);
+        setMediaAssets(resolvedPayload.mediaAssets);
         cmsRevisionRef.current = draftRevision;
         setCmsRevision(draftRevision);
         if (isAdmin && !hasValidDraft) {
@@ -365,7 +376,7 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
     const editVersion = cmsEditVersionRef.current;
     const expectedRevision = cmsRevisionRef.current;
     const timer = window.setTimeout(() => {
-      saveRecoveryCmsDraft(session, { schemaVersion: 2, content: adminContent, visualPatches }, adminContent.centers.map((center) => center.id), expectedRevision)
+      saveRecoveryCmsDraft(session, { schemaVersion: 3, content: adminContent, visualPatches, siteConfig, interfaceCopy, mediaAssets }, adminContent.centers.map((center) => center.id), expectedRevision)
         .then((result) => {
           if (!active) return;
           cmsRevisionRef.current = result.revision;
@@ -386,13 +397,13 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
       active = false;
       window.clearTimeout(timer);
     };
-  }, [adminContent, visualPatches, cmsDirty, cmsLoadReady, isAdmin, session.uid, session.idToken]);
+  }, [adminContent, visualPatches, siteConfig, interfaceCopy, mediaAssets, cmsDirty, cmsLoadReady, isAdmin, session.uid, session.idToken]);
 
   const handlePublishCms = async (): Promise<boolean> => {
     if (!isAdmin || !cmsLoadReady) return false;
     try {
       if (cmsDirty) {
-        const saved = await saveRecoveryCmsDraft(session, { schemaVersion: 2, content: adminContent, visualPatches }, adminContent.centers.map((center) => center.id), cmsRevisionRef.current);
+        const saved = await saveRecoveryCmsDraft(session, { schemaVersion: 3, content: adminContent, visualPatches, siteConfig, interfaceCopy, mediaAssets }, adminContent.centers.map((center) => center.id), cmsRevisionRef.current);
         cmsRevisionRef.current = saved.revision;
         setCmsRevision(saved.revision);
         setCmsDirty(false);
@@ -505,7 +516,7 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
         results.push({
           id: `p-${p.id}`,
           title: t(p.title, lang),
-          subtitle: t(UI_COPY.nav.programs, lang),
+          subtitle: t(interfaceCopy.nav.programs, lang),
           onSelect: () => {
             setActiveProgramId(p.id);
             navigate("programs");
@@ -917,7 +928,7 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
               <RecoveryLogoMark className="w-11 h-10 sm:w-12 sm:h-11 shrink-0" />
               <div className="leading-none">
                 <div className="text-[20px] sm:text-[25px] font-extrabold tracking-tight text-[#085234] whitespace-nowrap">
-                  Recovery DZ
+                  {siteConfig.brandName}
                 </div>
                 <div className="text-[10.5px] sm:text-[11.5px] font-bold text-[#0F5C3C] mt-0.5 text-center whitespace-nowrap">
                   {t(UI_COPY.brandTagline, lang)}
@@ -992,7 +1003,7 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
               <section className="relative rounded-[22px] overflow-hidden border border-[#D4E4E2] shadow-[0_6px_24px_-8px_rgba(9,64,43,0.10)] min-h-[250px] md:min-h-[275px] flex items-center">
                 {/* Background photo positioned on the left */}
                 <img
-                  src={HERO_BANNER_IMAGE}
+                  src={siteConfig.heroImage || HERO_BANNER_IMAGE}
                   alt="Peaceful coastal horizon overlooking Algiers at sunrise"
                   referrerPolicy="no-referrer"
                   className="absolute inset-0 w-full h-full object-cover object-[22%_center]"
@@ -1474,6 +1485,12 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
         route={route}
         content={adminContent}
         visualPatches={visualPatches}
+        siteConfig={siteConfig}
+        onSiteConfigChange={(next) => { cmsEditVersionRef.current += 1; setSiteConfig(next); setCmsDirty(true); }}
+        interfaceCopy={interfaceCopy}
+        onInterfaceCopyChange={(next) => { cmsEditVersionRef.current += 1; setInterfaceCopy(next); setCmsDirty(true); }}
+        mediaAssets={mediaAssets}
+        onMediaAssetsChange={(next) => { cmsEditVersionRef.current += 1; setMediaAssets(next); setCmsDirty(true); }}
         onVisualPatchesChange={(next) => {
           cmsEditVersionRef.current += 1;
           setVisualPatches(next);
