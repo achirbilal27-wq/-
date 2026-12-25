@@ -4,6 +4,7 @@ import {
   canTransitionAppointment,
   isValidAdminCollection,
   isValidAdminContent,
+  parseCmsRevision,
   validateAppointmentInput,
 } from "../src/lib/serverValidation";
 
@@ -62,4 +63,36 @@ test("CMS document requires all five valid collections and rejects unknown keys"
   };
   assert.equal(isValidAdminContent(realPlatformCoordinates), true);
   assert.equal(isValidAdminContent({ ...content, extra: [] }), false);
+});
+
+test("appointment phone validation requires 7 to 15 actual digits", () => {
+  const base = {
+    centerId: "algiers-frantz",
+    centerName: "مركز باب الواد",
+    contactAlias: "مستخدم",
+    consentDataProcessing: true,
+  };
+  assert.ok(validateAppointmentInput({ ...base, contactPhone: "+213 555 123 456" }));
+  assert.equal(validateAppointmentInput({ ...base, contactPhone: "+++++++" }), null);
+  assert.equal(validateAppointmentInput({ ...base, contactPhone: "123456" }), null);
+  assert.equal(validateAppointmentInput({ ...base, contactPhone: "1234567890123456" }), null);
+});
+
+test("CMS revisions reject malformed, fractional, negative, and unsafe values", () => {
+  assert.equal(parseCmsRevision(undefined), 0);
+  assert.equal(parseCmsRevision(0), 0);
+  assert.equal(parseCmsRevision(12), 12);
+  assert.equal(parseCmsRevision("12"), null);
+  assert.equal(parseCmsRevision(-1), null);
+  assert.equal(parseCmsRevision(1.5), null);
+  assert.equal(parseCmsRevision(Number.MAX_SAFE_INTEGER + 1), null);
+});
+
+test("CMS program module identifiers must be unique", () => {
+  const module = { id: "module-1", title: localized, description: localized,
+    durationMinutes: 5, category: "reading" };
+  const program = [{ id: "program-1", title: localized, subtitle: localized, description: localized,
+    cardBg: "#fff", btnBg: "#000", btnHover: "#111", iconColor: "#222",
+    accentText: "#333", borderColor: "#444", modules: [module, { ...module }] }];
+  assert.equal(isValidAdminCollection("programs", program), false);
 });
