@@ -281,9 +281,9 @@ async function getRole(token: string, uid: string): Promise<UserRole> {
   ]);
   const roleFields = decodeFields(cmsRole?.fields);
   if (admin || roleFields.role === "admin") return "admin";
-  if (roleFields.role === "specialist" && roleFields.active !== false) return "specialist";
-  const profileRole = decodeFields(profile?.fields).role;
-  if (profileRole === "family") return "family";
+  const profileFields = decodeFields(profile?.fields);
+  if (profileFields.role === "specialist" && profileFields.accountStatus !== "suspended") return "specialist";
+  if (profileFields.role === "family") return "family";
   return "recovering";
 }
 
@@ -456,7 +456,7 @@ export function createApp() {
   app.get("/api/cms/published", authenticate, async (req, res) => {
     try {
       const authReq = req as RequestWithAuth;
-      const document = await firestoreGet(authReq.firebaseIdToken!, "cmsState/published");
+      const document = await firestoreGet(authReq.firebaseIdToken!, "recoveryCmsState/published");
       res.json(parseCmsPayload(document));
     } catch (error) {
       const status = error instanceof ApiError ? error.status : 502;
@@ -467,7 +467,7 @@ export function createApp() {
   app.get("/api/admin/cms/draft", authenticate, adminOnly, async (req, res) => {
     try {
       const authReq = req as RequestWithAuth;
-      const document = await firestoreGet(authReq.firebaseIdToken!, "cmsState/draft");
+      const document = await firestoreGet(authReq.firebaseIdToken!, "recoveryCmsState/draft");
       res.json(parseCmsPayload(document));
     } catch (error) {
       const status = error instanceof ApiError ? error.status : 502;
@@ -482,7 +482,7 @@ export function createApp() {
       if (!isValidAdminContent(content)) throw new ApiError(400, "CMS content failed server-side validation.");
       const payloadJson = JSON.stringify(content);
       if (payloadJson.length > 950000) throw new ApiError(413, "CMS content is too large.");
-      const current = await firestoreGet(authReq.firebaseIdToken!, "cmsState/draft");
+      const current = await firestoreGet(authReq.firebaseIdToken!, "recoveryCmsState/draft");
       const currentRevision = parseCmsPayload(current).revision;
       const expectedRevision = Number(req.body?.expectedRevision ?? 0);
       if (!Number.isInteger(expectedRevision) || expectedRevision < 0) {
@@ -494,7 +494,7 @@ export function createApp() {
       const revision = currentRevision + 1;
       await firestoreCommit(authReq.firebaseIdToken!, [{
         update: {
-          name: documentName("cmsState/draft"),
+          name: documentName("recoveryCmsState/draft"),
           fields: {
             stateKey: stringField("draft"),
             schemaVersion: integerField(1),
@@ -518,7 +518,7 @@ export function createApp() {
   app.post("/api/admin/cms/publish", authenticate, adminOnly, async (req, res) => {
     try {
       const authReq = req as RequestWithAuth;
-      const draft = await firestoreGet(authReq.firebaseIdToken!, "cmsState/draft");
+      const draft = await firestoreGet(authReq.firebaseIdToken!, "recoveryCmsState/draft");
       const parsed = parseCmsPayload(draft);
       if (!isValidAdminContent(parsed.content)) throw new ApiError(409, "There is no valid CMS draft to publish.");
       const payloadJson = JSON.stringify(parsed.content);
@@ -526,7 +526,7 @@ export function createApp() {
       await firestoreCommit(authReq.firebaseIdToken!, [
         {
           update: {
-            name: documentName("cmsState/published"),
+            name: documentName("recoveryCmsState/published"),
             fields: {
               stateKey: stringField("published"),
               schemaVersion: integerField(1),
@@ -539,7 +539,7 @@ export function createApp() {
         },
         {
           update: {
-            name: documentName("cmsAuditLogs/" + auditId),
+            name: documentName("recoveryCmsAuditLogs/" + auditId),
             fields: {
               actorUid: stringField(authReq.firebaseUser!.uid),
               action: stringField("publish_cms"),
@@ -570,19 +570,40 @@ export function createApp() {
       if (targetProfileData.accountStatus === "suspended") {
         throw new ApiError(409, "Suspended accounts cannot receive a specialist role.");
       }
-      const targetRole = await getRole(authReq.firebaseIdToken!, uid);
-      if (targetRole === "admin") throw new ApiError(409, "An administrator account cannot be converted to a specialist.");
+      const currentRole = String(targetProfileData.role || "");
+      if (currentRole === "admin") throw new ApiError(409, "An administrator account cannot be converted to a specialist.");
+      if (currentRole === "specialist") throw new ApiError(409, "This account is already assigned the specialist role.");
+      if (currentRole !== "recovering" && currentRole !== "family") {
+        throw new ApiError(409, "Only an existing recovering or family account can be assigned as a specialist.");
+      }
+      const assignmentPath = "recoverySpecialistRoles/" + encodeURIComponent(uid);
+      const existingAssignment = await firestoreGet(authReq.firebaseIdToken!, assignmentPath);
+      if (existingAssignment) throw new ApiError(409, "A Recovery DZ specialist assignment already exists.");
 
-      const fields = {
-        uid: stringField(uid),
-        role: stringField("specialist"),
-        active: booleanField(true),
-        assignedBy: stringField(authReq.firebaseUser!.uid),
-      };
-      await firestoreCommit(authReq.firebaseIdToken!, [{
-        update: { name: documentName("cmsRoles/" + encodeURIComponent(uid)), fields },
-        updateTransforms: [serverTimestamp("updatedAt")],
-      }]);
+      const profileFields = { ...(targetProfile.fields || {}) };
+      delete profileFields.updatedAt;
+      profileFields.role = stringField("specialist");
+      await firestoreCommit(authReq.firebaseIdToken!, [
+        {
+          update: {
+            name: documentName("users/" + encodeURIComponent(uid)),
+            fields: profileFields,
+          },
+          updateTransforms: [serverTimestamp("updatedAt")],
+        },
+        {
+          update: {
+            name: documentName(assignmentPath),
+            fields: {
+              uid: stringField(uid),
+              previousRole: stringField(currentRole),
+              assignedBy: stringField(authReq.firebaseUser!.uid),
+            },
+          },
+          updateTransforms: [serverTimestamp("createdAt"), serverTimestamp("updatedAt")],
+          currentDocument: { exists: false },
+        },
+      ]);
       res.json({ assigned: true, uid, role: "specialist" });
     } catch (error) {
       const status = error instanceof ApiError ? error.status : 502;
@@ -597,12 +618,27 @@ export function createApp() {
       if (!uid || !/^[a-zA-Z0-9_-]+$/.test(uid) || uid === authReq.firebaseUser!.uid) {
         throw new ApiError(400, "A valid different user UID is required.");
       }
-      const existing = await firestoreGet(authReq.firebaseIdToken!, "cmsRoles/" + encodeURIComponent(uid));
-      if (!existing || decodeFields(existing.fields).role !== "specialist") {
-        throw new ApiError(404, "Specialist role was not found.");
-      }
-      await firestoreCommit(authReq.firebaseIdToken!, [{ delete: documentName("cmsRoles/" + encodeURIComponent(uid)) }]);
-      res.json({ removed: true, uid });
+      const assignmentPath = "recoverySpecialistRoles/" + encodeURIComponent(uid);
+      const assignment = await firestoreGet(authReq.firebaseIdToken!, assignmentPath);
+      if (!assignment) throw new ApiError(404, "Recovery DZ specialist assignment was not found.");
+      const assignmentFields = decodeFields(assignment.fields);
+      const previousRole = assignmentFields.previousRole === "family" ? "family" : "recovering";
+      const profile = await firestoreGet(authReq.firebaseIdToken!, "users/" + encodeURIComponent(uid));
+      if (!profile) throw new ApiError(404, "Specialist account profile was not found.");
+      const profileFields = { ...(profile.fields || {}) };
+      delete profileFields.updatedAt;
+      profileFields.role = stringField(previousRole);
+      await firestoreCommit(authReq.firebaseIdToken!, [
+        {
+          update: {
+            name: documentName("users/" + encodeURIComponent(uid)),
+            fields: profileFields,
+          },
+          updateTransforms: [serverTimestamp("updatedAt")],
+        },
+        { delete: documentName(assignmentPath) },
+      ]);
+      res.json({ removed: true, uid, restoredRole: previousRole });
     } catch (error) {
       const status = error instanceof ApiError ? error.status : 502;
       res.status(status).json({ error: error instanceof Error ? error.message : "Could not remove specialist role." });
@@ -629,7 +665,7 @@ export function createApp() {
         status: stringField("requested"),
       };
       await firestoreCommit(authReq.firebaseIdToken!, [{
-        update: { name: documentName("appointments/" + id), fields },
+        update: { name: documentName("recoveryAppointments/" + id), fields },
         updateTransforms: [serverTimestamp("createdAt"), serverTimestamp("updatedAt")],
         currentDocument: { exists: false },
       }]);
@@ -643,7 +679,7 @@ export function createApp() {
   app.get("/api/admin/appointments", authenticate, adminOnly, async (req, res) => {
     try {
       const authReq = req as RequestWithAuth;
-      const docs = await firestoreQueryAll(authReq.firebaseIdToken!, "appointments", 100);
+      const docs = await firestoreQueryAll(authReq.firebaseIdToken!, "recoveryAppointments", 100);
       res.json({ appointments: docs.map(appointmentResponse) });
     } catch (error) {
       const status = error instanceof ApiError ? error.status : 502;
@@ -654,7 +690,7 @@ export function createApp() {
   app.get("/api/appointments/mine", authenticate, async (req, res) => {
     try {
       const authReq = req as RequestWithAuth;
-      const docs = await firestoreQuery(authReq.firebaseIdToken!, "appointments", "createdByUid", authReq.firebaseUser!.uid);
+      const docs = await firestoreQuery(authReq.firebaseIdToken!, "recoveryAppointments", "createdByUid", authReq.firebaseUser!.uid);
       res.json({ appointments: docs.map(appointmentResponse) });
     } catch (error) {
       const status = error instanceof ApiError ? error.status : 502;
@@ -665,7 +701,7 @@ export function createApp() {
   app.get("/api/specialist/appointments", authenticate, specialistOnly, async (req, res) => {
     try {
       const authReq = req as RequestWithAuth;
-      const docs = await firestoreQuery(authReq.firebaseIdToken!, "appointments", "assignedSpecialistUid", authReq.firebaseUser!.uid);
+      const docs = await firestoreQuery(authReq.firebaseIdToken!, "recoveryAppointments", "assignedSpecialistUid", authReq.firebaseUser!.uid);
       res.json({ appointments: docs.map(appointmentResponse) });
     } catch (error) {
       const status = error instanceof ApiError ? error.status : 502;
@@ -683,7 +719,7 @@ export function createApp() {
         throw new ApiError(400, "Appointment ID or status is invalid.");
       }
       const nextStatus = nextStatusValue as "accepted" | "declined" | "completed";
-      const path = "appointments/" + id;
+      const path = "recoveryAppointments/" + id;
       const existing = await firestoreGet(authReq.firebaseIdToken!, path);
       if (!existing) throw new ApiError(404, "Appointment not found.");
       const fields = decodeFields(existing.fields);
@@ -720,12 +756,12 @@ export function createApp() {
           !specialistUid || !/^[a-zA-Z0-9_-]+$/.test(specialistUid)) {
         throw new ApiError(400, "Appointment ID and specialist UID are required.");
       }
-      const roleDoc = await firestoreGet(authReq.firebaseIdToken!, "cmsRoles/" + encodeURIComponent(specialistUid));
-      const roleFields = decodeFields(roleDoc?.fields);
-      if (roleFields.role !== "specialist" || roleFields.active === false) {
+      const specialistProfile = await firestoreGet(authReq.firebaseIdToken!, "users/" + encodeURIComponent(specialistUid));
+      const specialistFields = decodeFields(specialistProfile?.fields);
+      if (specialistFields.role !== "specialist" || specialistFields.accountStatus === "suspended") {
         throw new ApiError(409, "The selected account is not an active specialist.");
       }
-      const path = "appointments/" + id;
+      const path = "recoveryAppointments/" + id;
       const existing = await firestoreGet(authReq.firebaseIdToken!, path);
       if (!existing) throw new ApiError(404, "Appointment not found.");
       const existingFields = { ...(existing.fields || {}) };
@@ -749,7 +785,7 @@ export function createApp() {
       const authReq = req as RequestWithAuth;
       const id = safeString(req.params.id, 100);
       if (!id || !/^[a-zA-Z0-9_-]+$/.test(id)) throw new ApiError(400, "Appointment ID is invalid.");
-      const path = "appointments/" + id;
+      const path = "recoveryAppointments/" + id;
       const existing = await firestoreGet(authReq.firebaseIdToken!, path);
       if (!existing) throw new ApiError(404, "Appointment not found.");
       const fields = decodeFields(existing.fields);
