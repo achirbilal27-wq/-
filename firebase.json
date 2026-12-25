@@ -2,7 +2,8 @@
   "firestore": [
     {
       "database": "ai-studio-recoverydz-cd128ad0-41df-4647-804a-035aeeabbb64",
-      "rules": "firestore.rules"
+      "rules": "firestore.rules",
+      "indexes": "firestore.indexes.json"
     }
   ]
 }
