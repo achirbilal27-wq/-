@@ -137,3 +137,55 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #9cb9b7;
 }
+
+
+/* Recovery DZ admin visual editing modes. These rules activate only after the
+   administrator explicitly starts an editing mode. */
+#root.recovery-admin-select-mode [data-admin-never-edit] {
+  outline: none !important;
+  cursor: default !important;
+}
+#root.recovery-admin-select-mode h1,
+#root.recovery-admin-select-mode h2,
+#root.recovery-admin-select-mode h3,
+#root.recovery-admin-select-mode h4,
+#root.recovery-admin-select-mode p,
+#root.recovery-admin-select-mode span,
+#root.recovery-admin-select-mode button,
+#root.recovery-admin-select-mode a,
+#root.recovery-admin-select-mode img,
+#root.recovery-admin-select-mode section,
+#root.recovery-admin-select-mode article,
+#root.recovery-admin-select-mode footer,
+#root.recovery-admin-select-mode aside {
+  cursor: crosshair !important;
+}
+#root.recovery-admin-drag-mode h1,
+#root.recovery-admin-drag-mode h2,
+#root.recovery-admin-drag-mode h3,
+#root.recovery-admin-drag-mode h4,
+#root.recovery-admin-drag-mode p,
+#root.recovery-admin-drag-mode span,
+#root.recovery-admin-drag-mode button,
+#root.recovery-admin-drag-mode a,
+#root.recovery-admin-drag-mode img,
+#root.recovery-admin-drag-mode section,
+#root.recovery-admin-drag-mode article,
+#root.recovery-admin-drag-mode footer,
+#root.recovery-admin-drag-mode aside {
+  cursor: grab !important;
+  touch-action: none;
+  user-select: none;
+}
+.recovery-admin-dragging {
+  cursor: grabbing !important;
+  z-index: 45 !important;
+  outline: 2px solid #17904b !important;
+  outline-offset: 3px;
+  box-shadow: 0 8px 24px rgba(9, 82, 52, 0.2);
+}
+@media (prefers-reduced-motion: reduce) {
+  .recovery-admin-dragging {
+    transition: none !important;
+  }
+}
