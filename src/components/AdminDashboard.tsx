@@ -347,7 +347,7 @@ export function AdminDashboard({
       event.stopImmediatePropagation();
       const key = routeKey(route, language, path);
       const patch = patches[key] || {};
-      const original = patch.original || {
+      const capturedOriginal = {
         color: element.style.color,
         fontFamily: element.style.fontFamily,
         translate: element.style.translate,
@@ -355,6 +355,7 @@ export function AdminDashboard({
         tagName: element.tagName.toLowerCase(),
         className: element.className,
       };
+      const original = { ...capturedOriginal, ...(patch.original || {}) };
       dragRef.current = {
         element,
         key,
@@ -407,7 +408,7 @@ export function AdminDashboard({
     if (!selected || !selectedElement.current) return;
     const element = selectedElement.current;
     const previousPatch = patches[selected.key];
-    const original = previousPatch?.original || {
+    const capturedOriginal = {
       text: selected.kind === "text" ? getDirectText(element) : undefined,
       src: selected.kind === "image" && element instanceof HTMLImageElement ? element.getAttribute("src") || element.src : undefined,
       color: element.style.color,
@@ -417,6 +418,7 @@ export function AdminDashboard({
       tagName: element.tagName.toLowerCase(),
       className: element.className,
     };
+    const original = { ...capturedOriginal, ...(previousPatch?.original || {}) };
     if (selected.kind === "image" && !isSafeImageSource(draftImage)) {
       setMessage(isArabic ? "أدخل رابط صورة HTTP/HTTPS صالحاً أو ارفع صورة من جهازك." : "Use a valid HTTP/HTTPS image URL or upload an image.");
       return;
