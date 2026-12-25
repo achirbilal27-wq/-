@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import {
   DEFAULT_COMPLETED_MODULES,
+  FAQ_ITEMS,
   HERO_BANNER_IMAGE,
   INITIAL_NOTIFICATIONS,
   INITIAL_PROGRAMS,
@@ -81,6 +82,7 @@ function loadAdminContent(): AdminContent {
     centers: structuredClone(TREATMENT_CENTERS),
     services: structuredClone(SERVICES_LIST),
     news: structuredClone(NEWS_ARTICLES),
+    faqs: structuredClone(FAQ_ITEMS),
   };
   const isValidCollection = (value: unknown): boolean => {
     if (!Array.isArray(value) || value.length === 0) return false;
@@ -97,6 +99,7 @@ function loadAdminContent(): AdminContent {
       centers: isValidCollection(parsed.centers) ? parsed.centers : defaults.centers,
       services: isValidCollection(parsed.services) ? parsed.services : defaults.services,
       news: isValidCollection(parsed.news) ? parsed.news : defaults.news,
+      faqs: isValidCollection(parsed.faqs) ? parsed.faqs : defaults.faqs,
     };
   } catch {
     return defaults;
@@ -148,6 +151,7 @@ export default function App() {
   const centers = adminContent.centers;
   const services = adminContent.services;
   const newsArticles = adminContent.news;
+  const faqs = adminContent.faqs;
 
   const [completedModules, setCompletedModules] = useState<string[]>(() => {
     try {
@@ -1020,7 +1024,7 @@ export default function App() {
             />
           )}
 
-          {route === "help" && <HelpView language={lang} />}
+          {route === "help" && <HelpView language={lang} faqs={faqs} />}
 
           {/* TRUST FOOTER STRIP matching screenshot */}
           <footer
@@ -1172,6 +1176,7 @@ export default function App() {
           centers: TREATMENT_CENTERS,
           services: SERVICES_LIST,
           news: NEWS_ARTICLES,
+          faqs: FAQ_ITEMS,
         }}
         onContentChange={(next) => {
           setAdminContent(next);
