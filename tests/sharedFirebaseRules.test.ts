@@ -10,6 +10,7 @@ const rulesPath = fileURLToPath(new URL("../firestore.rules", import.meta.url));
 test("shared Firebase rules retain App-of-rokaya collections", () => {
   for (const pattern of [
     "match /users/{userId}",
+    "match /moduleProgress/{moduleId}",
     "match /journal/{",
     "match /checkIns/{",
     "match /specialists/{specialistId}",
