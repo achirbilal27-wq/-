@@ -2,6 +2,9 @@ export type Language = "ar" | "fr" | "en";
 
 export type NavRoute =
   | "home"
+  | "about"
+  | "events"
+  | "gallery"
   | "programs"
   | "centers"
   | "support"
@@ -108,4 +111,31 @@ export interface SvgTemplate {
   title: LocalizedText;
   subtitle: LocalizedText;
   svg: string;
+}
+
+export interface ManagedPage {
+  id: string;
+  title: LocalizedText;
+  intro: LocalizedText;
+  body: LocalizedText;
+  image?: string;
+}
+
+export interface PlatformEvent {
+  id: string;
+  title: LocalizedText;
+  summary: LocalizedText;
+  details: LocalizedText;
+  date: LocalizedText;
+  location: LocalizedText;
+  status: "upcoming" | "past";
+  image?: string;
+}
+
+export interface GalleryItem {
+  id: string;
+  title: LocalizedText;
+  caption: LocalizedText;
+  category: LocalizedText;
+  image: string;
 }

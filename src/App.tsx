@@ -26,6 +26,9 @@ import {
   TrendingUp,
   Users,
   X,
+  CalendarDays,
+  Images,
+  Info,
 } from "lucide-react";
 import {
   FAQ_ITEMS,
@@ -46,6 +49,9 @@ import {
   NotificationItem,
   RecoveryProgram,
   UserPreferences,
+  ManagedPage,
+  PlatformEvent,
+  GalleryItem,
 } from "./types";
 import {
   AlgeriaFlagIcon,
@@ -66,6 +72,8 @@ import {
   SupportView,
 } from "./components/SecondaryViews";
 import { EditableSvgStudio } from "./components/EditableSvgStudio";
+import { ManagedAboutView, ManagedEventsView, ManagedGalleryView } from "./components/ManagedContentViews";
+import { INITIAL_GALLERY_ITEMS, INITIAL_MANAGED_PAGES, INITIAL_PLATFORM_EVENTS } from "./data/managedContent";
 import { AdminDashboard, isValidAdminContent, isValidVisualPatchMap } from "./components/AdminDashboard";
 import type { PatchMap } from "./components/AdminDashboard";
 import { DEFAULT_ADMIN_SITE_CONFIG, isValidAdminInterfaceCopy, isValidAdminMediaAssets, isValidAdminSiteConfig } from "./components/AdminControlStudio";
@@ -102,6 +110,22 @@ function loadAdminContent(): AdminContent {
     services: structuredClone(SERVICES_LIST),
     news: structuredClone(NEWS_ARTICLES),
     faqs: structuredClone(FAQ_ITEMS),
+    pages: structuredClone(INITIAL_MANAGED_PAGES),
+    events: structuredClone(INITIAL_PLATFORM_EVENTS),
+    gallery: structuredClone(INITIAL_GALLERY_ITEMS),
+  };
+}
+
+function normalizeAdminContent(value: unknown): AdminContent | null {
+  if (!isValidAdminContent(value) || !value || typeof value !== "object") return null;
+  const defaults = loadAdminContent();
+  const stored = value as Partial<AdminContent>;
+  return {
+    ...defaults,
+    ...stored,
+    pages: Array.isArray(stored.pages) ? stored.pages : defaults.pages,
+    events: Array.isArray(stored.events) ? stored.events : defaults.events,
+    gallery: Array.isArray(stored.gallery) ? stored.gallery : defaults.gallery,
   };
 }
 
@@ -366,7 +390,9 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
       try {
         const storedState = await loadRecoveryCmsState(session, isAdmin ? "draft" : "published");
         const storedPayload = unpackRecoveryCmsPayload(storedState.payload);
-        const hasValidDraft = isAdmin && isValidAdminContent(storedPayload.content);
+        const storedContent = storedPayload.content as Partial<AdminContent> | null;
+        const hasValidDraft = isAdmin && isValidAdminContent(storedPayload.content)
+          && Array.isArray(storedContent?.pages) && Array.isArray(storedContent?.events) && Array.isArray(storedContent?.gallery);
         let resolvedPayload = storedPayload;
         const draftRevision = isAdmin ? storedState.revision : 0;
 
@@ -377,9 +403,8 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
         }
 
         if (!active) return;
-        if (isValidAdminContent(resolvedPayload.content)) {
-          setAdminContent(resolvedPayload.content);
-        }
+        const normalizedContent = normalizeAdminContent(resolvedPayload.content);
+        if (normalizedContent) setAdminContent(normalizedContent);
         let visualPatchesToLoad = resolvedPayload.visualPatches;
         let migratedLegacyPatches = false;
         if (isAdmin && Object.keys(visualPatchesToLoad).length === 0) {
@@ -465,9 +490,10 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
       const restored = await restoreRecoveryCmsVersion(session, versionId, cmsRevisionRef.current);
       const snapshot = await loadRecoveryCmsState(session, "draft");
       const payload = unpackRecoveryCmsPayload(snapshot.payload);
-      if (!isValidAdminContent(payload.content)) return false;
+      const normalizedContent = normalizeAdminContent(payload.content);
+      if (!normalizedContent) return false;
       cmsEditVersionRef.current += 1;
-      setAdminContent(payload.content);
+      setAdminContent(normalizedContent);
       setVisualPatches(payload.visualPatches);
       setSiteConfig(payload.siteConfig);
       setInterfaceCopy(payload.interfaceCopy);
@@ -666,6 +692,9 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
 
   const navItems: { key: NavRoute; label: string; icon: React.ReactNode }[] = [
     { key: "home", label: t(interfaceCopy.nav.home, lang), icon: <Home className="w-[18px] h-[18px]" /> },
+    { key: "about", label: lang === "ar" ? "عن المنصة" : lang === "fr" ? "À propos" : "About", icon: <Info className="w-[18px] h-[18px]" /> },
+    { key: "events", label: lang === "ar" ? "الفعاليات" : lang === "fr" ? "Événements" : "Events", icon: <CalendarDays className="w-[18px] h-[18px]" /> },
+    { key: "gallery", label: lang === "ar" ? "المعرض" : lang === "fr" ? "Galerie" : "Gallery", icon: <Images className="w-[18px] h-[18px]" /> },
     {
       key: "programs",
       label: t(interfaceCopy.nav.programs, lang),
@@ -1373,6 +1402,10 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
             </div>
           )}
 
+          {route === "about" && <ManagedAboutView pages={adminContent.pages} language={lang} />}
+          {route === "events" && <ManagedEventsView events={adminContent.events} language={lang} />}
+          {route === "gallery" && <ManagedGalleryView items={adminContent.gallery} language={lang} />}
+
           {route === "programs" && (
             <ProgramsView
               programs={programs}
@@ -1590,6 +1623,9 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
           services: SERVICES_LIST,
           news: NEWS_ARTICLES,
           faqs: FAQ_ITEMS,
+          pages: INITIAL_MANAGED_PAGES,
+          events: INITIAL_PLATFORM_EVENTS,
+          gallery: INITIAL_GALLERY_ITEMS,
         }}
         cmsStatus={cmsStatus}
         cmsStatusMessage={cmsStatusMessage}
@@ -1597,7 +1633,9 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
         onManageAppointments={() => setAdminWorkflowOpen(true)}
         onContentChange={(next) => {
           cmsEditVersionRef.current += 1;
-          setAdminContent(next);
+          const normalizedContent = normalizeAdminContent(next);
+          if (!normalizedContent) return;
+          setAdminContent(normalizedContent);
           setCmsDirty(true);
           setActiveProgramId((current) => next.programs.some((program) => program.id === current)
             ? current
