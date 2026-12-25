@@ -306,6 +306,7 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
         const draftOrPublished = isAdmin
           ? await loadCmsDraft(session.idToken)
           : await loadPublishedCms(session.idToken);
+        const hasValidDraft = isAdmin && isValidAdminContent(draftOrPublished.content);
         let content = draftOrPublished.content;
         const draftRevision = isAdmin ? draftOrPublished.revision || 0 : 0;
 
@@ -320,6 +321,11 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
         }
         cmsRevisionRef.current = draftRevision;
         setCmsRevision(draftRevision);
+        if (isAdmin && !hasValidDraft) {
+          // Seed the first draft from the current published snapshot or the
+          // built-in platform defaults, without publishing automatically.
+          setCmsDirty(true);
+        }
         setCmsStatus("saved");
         setCmsStatusMessage("");
       } catch (error) {
