@@ -33,6 +33,10 @@ function isLocalizedText(value: unknown): boolean {
 function isSafeImageSource(value: unknown): boolean {
   if (typeof value !== "string" || !value.trim() || value.length > 600000) return false;
   if (/^data:image\/(png|jpeg|jpg|webp|gif|avif);base64,/i.test(value)) return true;
+  // Vite emits same-origin asset paths in production builds. Keep relative
+  // paths local-only and reject protocol-relative or traversal paths.
+  if (value.startsWith("/") && !value.startsWith("//") &&
+      !value.includes("\\") && !value.split("/").includes("..")) return true;
   try {
     const url = new URL(value);
     return url.protocol === "https:" || url.protocol === "http:";
@@ -92,10 +96,8 @@ export function isValidAdminCollection(key: AdminCollectionKey, value: unknown):
       item.specialties.every(isLocalizedText) &&
       typeof item.mapX === "number" &&
       Number.isFinite(item.mapX) &&
-      item.mapX >= 0 && item.mapX <= 100 &&
       typeof item.mapY === "number" &&
-      Number.isFinite(item.mapY) &&
-      item.mapY >= 0 && item.mapY <= 100
+      Number.isFinite(item.mapY)
     );
   }
 
