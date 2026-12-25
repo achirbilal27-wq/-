@@ -931,6 +931,7 @@ service cloud.firestore {
       return isVerifiedUser()
         && exists(/databases/$(database)/documents/users/$(uid))
         && get(/databases/$(database)/documents/users/$(uid)).data.role == 'specialist'
+        && exists(/databases/$(database)/documents/recoverySpecialistRoles/$(uid))
         && (!('accountStatus' in get(/databases/$(database)/documents/users/$(uid)).data)
           || get(/databases/$(database)/documents/users/$(uid)).data.accountStatus == 'active');
     }
@@ -1010,7 +1011,7 @@ service cloud.firestore {
         && incoming().keys().hasAll(['uid', 'previousRole', 'assignedBy', 'createdAt', 'updatedAt'])
         && incoming().keys().hasOnly(['uid', 'previousRole', 'assignedBy', 'createdAt', 'updatedAt'])
         && incoming().uid == targetUid
-        && incoming().previousRole in ['recovering', 'family']
+        && incoming().previousRole in ['recovering', 'family', 'specialist']
         && incoming().assignedBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
