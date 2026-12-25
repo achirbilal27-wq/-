@@ -28,6 +28,7 @@ import {
   t,
 } from "../data/platformData";
 import {
+  FAQItem,
   Language,
   MoodEntry,
   RecoveryProgram,
@@ -53,6 +54,7 @@ export function ProgramsView({
   onToggleModule,
   moodEntries,
   onAddMoodEntry,
+  programs = INITIAL_PROGRAMS,
 }: {
   language: Language;
   activeProgramId: RecoveryProgram["id"];
@@ -61,20 +63,27 @@ export function ProgramsView({
   onToggleModule: (moduleId: string) => void;
   moodEntries: MoodEntry[];
   onAddMoodEntry: (mood: MoodEntry["mood"], note: string) => void;
+  programs?: RecoveryProgram[];
 }) {
   const [selectedMood, setSelectedMood] = useState<MoodEntry["mood"]>("hopeful");
   const [moodNote, setMoodNote] = useState("");
   const [savedNotice, setSavedNotice] = useState(false);
 
   const activeProgram =
-    INITIAL_PROGRAMS.find((p) => p.id === activeProgramId) || INITIAL_PROGRAMS[0];
+    programs.find((p) => p.id === activeProgramId) || programs[0];
 
-  const totalModules = INITIAL_PROGRAMS.reduce((sum, p) => sum + p.modules.length, 0);
-  const overallPercent = Math.round((completedModules.length / totalModules) * 100);
+  const totalModules = programs.reduce((sum, p) => sum + p.modules.length, 0);
+  const validModuleIds = new Set(programs.flatMap((program) => program.modules.map((module) => module.id)));
+  const completedModuleCount = completedModules.filter((id) => validModuleIds.has(id)).length;
+  const overallPercent = totalModules > 0
+    ? Math.min(100, Math.round((completedModuleCount / totalModules) * 100))
+    : 0;
   const programDone = activeProgram.modules.filter((m) =>
     completedModules.includes(m.id)
   ).length;
-  const programPercent = Math.round((programDone / activeProgram.modules.length) * 100);
+  const programPercent = activeProgram.modules.length > 0
+    ? Math.min(100, Math.round((programDone / activeProgram.modules.length) * 100))
+    : 0;
 
   const moodLabels: Record<MoodEntry["mood"], { ar: string; fr: string; en: string }> = {
     calm: { ar: "هادئ", fr: "Calme", en: "Calm" },
@@ -108,16 +117,16 @@ export function ProgramsView({
             </h1>
             <p className="text-sm text-[#4B6472] mt-1 tabular-nums">
               {language === "ar"
-                ? `تم إتمام ${completedModules.length} من أصل ${totalModules} محاور تدريبية`
+                ? `تم إتمام ${completedModuleCount} من أصل ${totalModules} محاور تدريبية`
                 : language === "fr"
-                ? `${completedModules.length} modules complétés sur ${totalModules}`
-                : `${completedModules.length} of ${totalModules} modules completed`}
+                ? `${completedModuleCount} modules complétés sur ${totalModules}`
+                : `${completedModuleCount} of ${totalModules} modules completed`}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          {INITIAL_PROGRAMS.map((prog) => {
+          {programs.map((prog) => {
             const isActive = prog.id === activeProgram.id;
             return (
               <button
@@ -343,9 +352,11 @@ export function ProgramsView({
 export function CentersView({
   language,
   initialSelectedId,
+  centers = TREATMENT_CENTERS,
 }: {
   language: Language;
   initialSelectedId?: string | null;
+  centers?: TreatmentCenter[];
 }) {
   const [query, setQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<"all" | TreatmentCenter["type"]>("all");
@@ -356,7 +367,7 @@ export function CentersView({
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return TREATMENT_CENTERS.filter((c) => {
+    return centers.filter((c) => {
       if (typeFilter !== "all" && c.type !== typeFilter) return false;
       if (!q) return true;
       return (
@@ -369,7 +380,7 @@ export function CentersView({
         c.wilayaCode.includes(q)
       );
     });
-  }, [query, typeFilter]);
+  }, [query, typeFilter, centers]);
 
   const handleCopyPhone = (center: TreatmentCenter) => {
     navigator.clipboard?.writeText(center.phone).catch(() => {});
@@ -466,7 +477,7 @@ export function CentersView({
             )}
           </div>
           <AlgeriaMapSvg
-            centers={TREATMENT_CENTERS}
+            centers={centers}
             selectedId={selectedId}
             onSelectCenter={(c) => setSelectedId(c.id)}
           />
@@ -868,7 +879,7 @@ export function SupportView({ language }: { language: Language }) {
 }
 
 /* ==================== SERVICES VIEW ==================== */
-export function ServicesView({ language }: { language: Language }) {
+export function ServicesView({ language, services = SERVICES_LIST }: { language: Language; services?: ServiceItem[] }) {
   const [filter, setFilter] = useState<"all" | ServiceItem["category"]>("all");
   const [selectedService, setSelectedService] = useState<ServiceItem | null>(null);
 
@@ -879,7 +890,7 @@ export function ServicesView({ language }: { language: Language }) {
     legal: { ar: "إرشاد قانوني", fr: "Juridique", en: "Legal" },
   };
 
-  const visible = SERVICES_LIST.filter((s) => filter === "all" || s.category === filter);
+  const visible = services.filter((s) => filter === "all" || s.category === filter);
 
   return (
     <div className="space-y-5 animate-gentle-in">
@@ -1130,8 +1141,8 @@ export function SettingsView({
 }
 
 /* ==================== HELP VIEW ==================== */
-export function HelpView({ language }: { language: Language }) {
-  const [openFaq, setOpenFaq] = useState<string>(FAQ_ITEMS[0].id);
+export function HelpView({ language, faqs = FAQ_ITEMS }: { language: Language; faqs?: FAQItem[] }) {
+  const [openFaq, setOpenFaq] = useState<string>(faqs[0]?.id || "");
 
   return (
     <div className="max-w-3xl space-y-5 animate-gentle-in">
@@ -1166,7 +1177,7 @@ export function HelpView({ language }: { language: Language }) {
           {language === "ar" ? "الأسئلة الشائعة" : "Frequently Asked Questions"}
         </div>
         <div className="divide-y divide-[#E7F0EF]">
-          {FAQ_ITEMS.map((item) => {
+          {faqs.map((item) => {
             const isOpen = openFaq === item.id;
             return (
               <div key={item.id}>

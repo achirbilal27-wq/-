@@ -25,7 +25,7 @@ export interface ProgramModule {
 }
 
 export interface RecoveryProgram {
-  id: "family" | "relapse" | "mental" | "life";
+  id: string;
   title: LocalizedText;
   subtitle: LocalizedText;
   description: LocalizedText;
@@ -69,6 +69,12 @@ export interface NewsArticle {
   body: LocalizedText;
   date: LocalizedText;
   image?: string;
+}
+
+export interface FAQItem {
+  id: string;
+  q: LocalizedText;
+  a: LocalizedText;
 }
 
 export interface NotificationItem {

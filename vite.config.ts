@@ -6,6 +6,8 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    // GitHub Pages serves this repository at /-/; use root locally.
+    base: process.env.GITHUB_ACTIONS === 'true' ? '/-/' : '/',
     plugins: [
       react(),
       tailwindcss(),
