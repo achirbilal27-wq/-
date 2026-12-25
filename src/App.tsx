@@ -66,7 +66,7 @@ import {
   SupportView,
 } from "./components/SecondaryViews";
 import { EditableSvgStudio } from "./components/EditableSvgStudio";
-import { AdminDashboard, isValidAdminCollection } from "./components/AdminDashboard";
+import { AdminDashboard, isValidAdminContent } from "./components/AdminDashboard";
 import type { AdminContent } from "./components/AdminDashboard";
 import { AuthGate } from "./components/AuthGate";
 import {
@@ -77,40 +77,26 @@ import {
   syncModuleProgress,
 } from "./lib/firebaseRest";
 import type { AuthSession } from "./lib/firebaseRest";
+import {
+  loadCmsDraft,
+  loadPublishedCms,
+  publishCmsDraft,
+  saveCmsDraft,
+} from "./lib/apiClient";
 
 const STORAGE_KEY_MODULES = "recovery_dz_completed_modules_v1";
 const STORAGE_KEY_PREFS = "recovery_dz_prefs_v1";
 const STORAGE_KEY_MOODS = "recovery_dz_moods_v1";
-const STORAGE_KEY_ADMIN_CONTENT = "recovery_dz_admin_content_v1";
 
 function loadAdminContent(): AdminContent {
-  const defaults: AdminContent = {
+  return {
     programs: structuredClone(INITIAL_PROGRAMS),
     centers: structuredClone(TREATMENT_CENTERS),
     services: structuredClone(SERVICES_LIST),
     news: structuredClone(NEWS_ARTICLES),
     faqs: structuredClone(FAQ_ITEMS),
   };
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY_ADMIN_CONTENT);
-    if (!raw) return defaults;
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return defaults;
-    const stored = parsed as Partial<AdminContent>;
-    const readCollection = <K extends keyof AdminContent>(key: K): AdminContent[K] =>
-      isValidAdminCollection(key, stored[key]) ? stored[key] as AdminContent[K] : defaults[key];
-    return {
-      programs: readCollection("programs"),
-      centers: readCollection("centers"),
-      services: readCollection("services"),
-      news: readCollection("news"),
-      faqs: readCollection("faqs"),
-    };
-  } catch {
-    return defaults;
-  }
 }
-
 const DEFAULT_PREFS: UserPreferences = {
   displayName: "",
   email: "",
@@ -166,6 +152,11 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
   const [adminContent, setAdminContent] = useState<AdminContent>(loadAdminContent);
+  const [cmsLoadReady, setCmsLoadReady] = useState(false);
+  const [cmsDirty, setCmsDirty] = useState(false);
+  const [cmsStatus, setCmsStatus] = useState<"loading" | "saving" | "saved" | "published" | "error">("loading");
+  const [cmsStatusMessage, setCmsStatusMessage] = useState("");
+  const [cmsRevision, setCmsRevision] = useState(0);
   const adminFooterTap = useRef({ count: 0, lastAt: 0 });
   const programs = adminContent.programs;
   const centers = adminContent.centers;
@@ -281,12 +272,95 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
   }, [prefs, userPrefsStorageKey]);
 
   useEffect(() => {
+    let active = true;
+    setCmsLoadReady(false);
+    setCmsDirty(false);
+    setCmsStatus("loading");
+    setCmsStatusMessage("");
+
+    const loadContent = async () => {
+      try {
+        let result = isAdmin
+          ? await loadCmsDraft(session.idToken)
+          : await loadPublishedCms(session.idToken);
+
+        if (isAdmin && !isValidAdminContent(result.content)) {
+          const published = await loadPublishedCms(session.idToken);
+          if (isValidAdminContent(published.content)) result = published;
+        }
+
+        if (!active) return;
+        if (isValidAdminContent(result.content)) {
+          setAdminContent(result.content);
+        }
+        setCmsRevision(result.revision || 0);
+        setCmsStatus("saved");
+        setCmsStatusMessage("");
+      } catch (error) {
+        if (!active) return;
+        setCmsStatus("error");
+        setCmsStatusMessage(
+          error instanceof Error ? error.message : "تعذر تحميل محتوى المنصة من الخادم."
+        );
+      } finally {
+        if (active) setCmsLoadReady(true);
+      }
+    };
+
+    void loadContent();
+    return () => {
+      active = false;
+    };
+  }, [session.uid, session.idToken, isAdmin]);
+
+  useEffect(() => {
+    if (!cmsLoadReady || !isAdmin || !cmsDirty) return;
+    let active = true;
+    setCmsStatus("saving");
+    const timer = window.setTimeout(() => {
+      saveCmsDraft(session.idToken, adminContent)
+        .then((result) => {
+          if (!active) return;
+          setCmsRevision(result.revision);
+          setCmsDirty(false);
+          setCmsStatus("saved");
+          setCmsStatusMessage("");
+        })
+        .catch((error: unknown) => {
+          if (!active) return;
+          setCmsStatus("error");
+          setCmsStatusMessage(
+            error instanceof Error ? error.message : "تعذر حفظ مسودة المحتوى في Firebase."
+          );
+        });
+    }, 650);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [adminContent, cmsDirty, cmsLoadReady, isAdmin, session.idToken]);
+
+  const handlePublishCms = async (): Promise<boolean> => {
+    if (!isAdmin || !cmsLoadReady) return false;
     try {
-      localStorage.setItem(STORAGE_KEY_ADMIN_CONTENT, JSON.stringify(adminContent));
-    } catch {
-      // Admin content stays in memory when browser storage is full.
+      if (cmsDirty) {
+        const saved = await saveCmsDraft(session.idToken, adminContent);
+        setCmsRevision(saved.revision);
+        setCmsDirty(false);
+      }
+      const result = await publishCmsDraft(session.idToken);
+      setCmsRevision(result.revision);
+      setCmsStatus("published");
+      setCmsStatusMessage("");
+      return true;
+    } catch (error) {
+      setCmsStatus("error");
+      setCmsStatusMessage(
+        error instanceof Error ? error.message : "تعذر نشر محتوى المنصة."
+      );
+      return false;
     }
-  }, [adminContent]);
+  };
 
   useEffect(() => {
     try {
@@ -1160,7 +1234,12 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
           )}
 
           {route === "centers" && (
-            <CentersView language={lang} initialSelectedId={selectedCenterId} centers={centers} />
+            <CentersView
+              language={lang}
+              initialSelectedId={selectedCenterId}
+              centers={centers}
+              accessToken={session.idToken}
+            />
           )}
 
           {route === "support" && <SupportView language={lang} />}
@@ -1335,8 +1414,12 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
           news: NEWS_ARTICLES,
           faqs: FAQ_ITEMS,
         }}
+        cmsStatus={cmsStatus}
+        cmsStatusMessage={cmsStatusMessage}
+        onPublish={handlePublishCms}
         onContentChange={(next) => {
           setAdminContent(next);
+          setCmsDirty(true);
           setActiveProgramId((current) => next.programs.some((program) => program.id === current)
             ? current
             : next.programs[0]?.id || "family");
