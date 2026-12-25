@@ -690,7 +690,7 @@ useEffect(() => {
             <header className="flex items-center justify-between gap-3 px-4 sm:px-6 py-4 bg-[#0b5038] text-white">
               <div className="min-w-0">
                 <p className="text-xs text-emerald-100">RECOVERY DZ · ADMIN CONTROL CENTER</p>
-                <h2 className="text-lg sm:text-xl font-extrabold">{isArabic ? "لوحة التحكم الإدارية" : "Administration dashboard"}</h2>
+                <h2 className="text-lg sm:text-xl font-extrabold">{isArabic ? "مرحبا بك في مساحتك الشخصية ايها المسؤول" : "Administration dashboard"}</h2>
                 <p className="text-[11px] text-emerald-100 mt-0.5">{isArabic ? "إدارة مستقلة — لا تغيّر الإعدادات الأصلية دون إجراء صريح" : "Separate editor — repository defaults remain untouched until an explicit change."}</p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
