@@ -52,7 +52,9 @@ test("only an admin can provision a Recovery specialist marker", () => {
 test("Recovery appointment creation is owner-scoped and consent-gated", () => {
   const appointments = rules.slice(rules.indexOf("match /recoveryAppointments/{appointmentId}"));
   assert.ok(appointments.includes("incoming().createdByUid == request.auth.uid"));
-  assert.ok(appointments.includes("incoming().consentDataProcessing == true"));
+  assert.ok(appointments.includes("validRecoveryAppointment(incoming())"));
+  assert.ok(appointments.slice(0, appointments.indexOf("match /recoveryAppointments/{appointmentId}"))
+    .includes("data.consentDataProcessing == true"));
   assert.ok(appointments.includes("incoming().status == 'requested'"));
   assert.ok(appointments.includes("data.createdByUid == request.auth.uid") || appointments.includes("resource.data.createdByUid == request.auth.uid"));
   assert.ok(appointments.includes("resource.data.assignedSpecialistUid == request.auth.uid"));
@@ -60,7 +62,7 @@ test("Recovery appointment creation is owner-scoped and consent-gated", () => {
 });
 
 test("API validates verified Firebase bearer tokens and derives user identity", () => {
-  assert.ok(server.includes('header.startsWith("Bearer ")'));
+  assert.ok(server.includes('header?.startsWith("Bearer ")'));
   assert.ok(server.includes('"/accounts:lookup?key="'));
   assert.ok(server.includes("user.emailVerified !== true"));
   assert.ok(server.includes("firebaseUser = user"));
