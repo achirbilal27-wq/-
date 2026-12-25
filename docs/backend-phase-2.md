@@ -49,6 +49,8 @@ The container listens on `PORT` and exposes `GET /api/health`.
 | PUT/DELETE | `/api/admin/specialists/:uid` | Admin | Provision/remove specialist role |
 | POST | `/api/appointments` | Verified recovering account + consent | Create a minimal centre visit request |
 | GET | `/api/appointments/mine` | Verified account | List own requests |
+| POST | `/api/appointments/:id/cancel` | Request owner | Cancel a request before it is accepted |
+| GET | `/api/admin/appointments` | Admin | List requests for assignment |
 | GET | `/api/specialist/appointments` | Verified specialist | List assigned requests |
 | PATCH | `/api/specialist/appointments/:id` | Assigned specialist | Accept, decline, or complete a request |
 | PUT | `/api/admin/appointments/:id/assign` | Admin | Assign a verified specialist |
@@ -60,7 +62,7 @@ The container listens on `PORT` and exposes `GET /api/health`.
 - Journal text, mood notes, personal reflections, and message histories are **not** uploaded.
 - Appointment records contain only a centre identifier/name, a contact alias, a phone number, consent state, status, timestamps, and role assignment.
 - Users can read only their own appointment records. Specialists can read only records assigned to their UID. Admins may manage all records.
-- New accounts remain `recovering`. A trusted administrator provisions a specialist role; users cannot self-assign it.
+- New accounts remain `recovering`. A trusted administrator provisions a specialist role through the admin workflow; users cannot self-assign it. The administrator enters the target account UID from Firebase Authentication and then assigns each request to an active specialist.
 - The assistant is educational only. It must not diagnose, prescribe, provide treatment instructions, or replace human support.
 
 ## First deployment checklist
