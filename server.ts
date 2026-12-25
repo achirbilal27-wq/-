@@ -277,6 +277,9 @@ function decodeFields(fields: Record<string, Record<string, unknown>> | undefine
 function stringField(value: string): Record<string, string> {
   return { stringValue: value };
 }
+function stringArrayField(values: string[]): Record<string, unknown> {
+  return { arrayValue: { values: values.map((value) => ({ stringValue: value })) } };
+}
 function integerField(value: number): Record<string, string> {
   return { integerValue: String(value) };
 }
@@ -526,6 +529,7 @@ export function createApp() {
             schemaVersion: integerField(1),
             revision: integerField(revision),
             payloadJson: stringField(payloadJson),
+            centerIds: stringArrayField(content.centers.map((center) => center.id)),
             updatedBy: stringField(authReq.firebaseUser!.uid),
           },
         },
@@ -558,6 +562,7 @@ export function createApp() {
               schemaVersion: integerField(1),
               revision: integerField(parsed.revision),
               payloadJson: stringField(payloadJson),
+              centerIds: stringArrayField(parsed.content.centers.map((center) => center.id)),
               updatedBy: stringField(authReq.firebaseUser!.uid),
             },
           },
