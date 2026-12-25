@@ -342,14 +342,15 @@ function parseCmsPayload(document: FirestoreDocument | null): { content: unknown
   const fields = decodeFields(document?.fields);
   const raw = fields.payloadJson;
   if (typeof raw !== "string" || raw.length > 950000) return { content: null, revision: 0 };
+  let content: unknown;
   try {
-    const content = JSON.parse(raw);
-    const revision = parseCmsRevision(fields.revision);
-    if (revision === null) throw new ApiError(502, "Stored CMS revision is invalid.");
-    return { content, revision };
+    content = JSON.parse(raw);
   } catch {
     throw new ApiError(502, "Stored CMS content is invalid JSON.");
   }
+  const revision = parseCmsRevision(fields.revision);
+  if (revision === null) throw new ApiError(502, "Stored CMS revision is invalid.");
+  return { content, revision };
 }
 
 function appointmentResponse(document: FirestoreDocument): Record<string, unknown> {
