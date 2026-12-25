@@ -537,6 +537,15 @@ export function createApp() {
       if (!uid || !/^[a-zA-Z0-9_-]+$/.test(uid) || uid === authReq.firebaseUser!.uid) {
         throw new ApiError(400, "A valid different user UID is required.");
       }
+      const targetProfile = await firestoreGet(authReq.firebaseIdToken!, "users/" + encodeURIComponent(uid));
+      if (!targetProfile) throw new ApiError(404, "A verified Firebase account profile was not found for this UID.");
+      const targetProfileData = decodeFields(targetProfile.fields);
+      if (targetProfileData.accountStatus === "suspended") {
+        throw new ApiError(409, "Suspended accounts cannot receive a specialist role.");
+      }
+      const targetRole = await getRole(authReq.firebaseIdToken!, uid);
+      if (targetRole === "admin") throw new ApiError(409, "An administrator account cannot be converted to a specialist.");
+
       const fields = {
         uid: stringField(uid),
         role: stringField("specialist"),
