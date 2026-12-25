@@ -28,7 +28,6 @@ import {
   X,
 } from "lucide-react";
 import {
-  DEFAULT_COMPLETED_MODULES,
   FAQ_ITEMS,
   HERO_BANNER_IMAGE,
   INITIAL_NOTIFICATIONS,
@@ -37,7 +36,6 @@ import {
   SERVICES_LIST,
   TREATMENT_CENTERS,
   UI_COPY,
-  USER_AVATAR_IMAGE,
   t,
 } from "./data/platformData";
 import {
@@ -68,45 +66,43 @@ import {
   SupportView,
 } from "./components/SecondaryViews";
 import { EditableSvgStudio } from "./components/EditableSvgStudio";
-import { AdminDashboard, isValidAdminCollection } from "./components/AdminDashboard";
+import { AdminDashboard, isValidAdminContent } from "./components/AdminDashboard";
+import { AdminAppointmentsPanel } from "./components/AdminAppointmentsPanel";
+import { SpecialistInbox } from "./components/SpecialistInbox";
 import type { AdminContent } from "./components/AdminDashboard";
+import { AuthGate } from "./components/AuthGate";
+import {
+  clearAuthSession,
+  getAdminAccess,
+  loadModuleProgress,
+  restoreAuthSession,
+  syncModuleProgress,
+} from "./lib/firebaseRest";
+import type { AuthSession } from "./lib/firebaseRest";
+import {
+  loadCmsDraft,
+  loadPublishedCms,
+  publishCmsDraft,
+  saveCmsDraft,
+  loadCurrentRole,
+} from "./lib/apiClient";
 
 const STORAGE_KEY_MODULES = "recovery_dz_completed_modules_v1";
 const STORAGE_KEY_PREFS = "recovery_dz_prefs_v1";
 const STORAGE_KEY_MOODS = "recovery_dz_moods_v1";
-const STORAGE_KEY_ADMIN_CONTENT = "recovery_dz_admin_content_v1";
 
 function loadAdminContent(): AdminContent {
-  const defaults: AdminContent = {
+  return {
     programs: structuredClone(INITIAL_PROGRAMS),
     centers: structuredClone(TREATMENT_CENTERS),
     services: structuredClone(SERVICES_LIST),
     news: structuredClone(NEWS_ARTICLES),
     faqs: structuredClone(FAQ_ITEMS),
   };
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY_ADMIN_CONTENT);
-    if (!raw) return defaults;
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return defaults;
-    const stored = parsed as Partial<AdminContent>;
-    const readCollection = <K extends keyof AdminContent>(key: K): AdminContent[K] =>
-      isValidAdminCollection(key, stored[key]) ? stored[key] as AdminContent[K] : defaults[key];
-    return {
-      programs: readCollection("programs"),
-      centers: readCollection("centers"),
-      services: readCollection("services"),
-      news: readCollection("news"),
-      faqs: readCollection("faqs"),
-    };
-  } catch {
-    return defaults;
-  }
 }
-
 const DEFAULT_PREFS: UserPreferences = {
-  displayName: "روقية ذويب",
-  email: "rokia@recoverydz.org",
+  displayName: "",
+  email: "",
   language: "ar",
   textSize: "normal",
   notifyReminders: true,
@@ -128,7 +124,22 @@ function ProgramCardIcon({
   return <Users className="w-12 h-12" style={style} strokeWidth={1.85} />;
 }
 
-export default function App() {
+interface RecoveryDashboardProps {
+  session: AuthSession;
+  isAdmin: boolean;
+  onSignOut: () => void;
+}
+
+function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardProps) {
+  const userModulesStorageKey = `${STORAGE_KEY_MODULES}:${session.uid}`;
+  const userPrefsStorageKey = `${STORAGE_KEY_PREFS}:${session.uid}`;
+  const userMoodsStorageKey = `${STORAGE_KEY_MOODS}:${session.uid}`;
+  const [progressCloudReady, setProgressCloudReady] = useState(false);
+  const [progressCloudStatus, setProgressCloudStatus] = useState<
+    "loading" | "saved" | "saving" | "error"
+  >("loading");
+  const [progressCloudError, setProgressCloudError] = useState("");
+  const [progressReloadKey, setProgressReloadKey] = useState(0);
   const [route, setRoute] = useState<NavRoute>("home");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [heroIndex, setHeroIndex] = useState(0);
@@ -144,6 +155,15 @@ export default function App() {
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
   const [adminContent, setAdminContent] = useState<AdminContent>(loadAdminContent);
+  const [adminWorkflowOpen, setAdminWorkflowOpen] = useState(false);
+  const [accountRole, setAccountRole] = useState<"recovering" | "family" | "specialist" | "admin">(isAdmin ? "admin" : "recovering");
+  const [cmsLoadReady, setCmsLoadReady] = useState(false);
+  const [cmsDirty, setCmsDirty] = useState(false);
+  const [cmsStatus, setCmsStatus] = useState<"loading" | "saving" | "saved" | "published" | "error">("loading");
+  const [cmsStatusMessage, setCmsStatusMessage] = useState("");
+  const [cmsRevision, setCmsRevision] = useState(0);
+  const cmsRevisionRef = useRef(0);
+  const cmsEditVersionRef = useRef(0);
   const adminFooterTap = useRef({ count: 0, lastAt: 0 });
   const programs = adminContent.programs;
   const centers = adminContent.centers;
@@ -153,33 +173,49 @@ export default function App() {
 
   const [completedModules, setCompletedModules] = useState<string[]>(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY_MODULES);
+      const saved = localStorage.getItem(userModulesStorageKey);
       if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed;
+        const parsed: unknown = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.every((item) => typeof item === "string")) {
+          return parsed;
+        }
       }
     } catch {
-      // ignore storage errors
+      // Cloud data will replace any missing or invalid local cache.
     }
-    return DEFAULT_COMPLETED_MODULES;
+    return [];
   });
-
   const [prefs, setPrefs] = useState<UserPreferences>(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY_PREFS);
-      if (saved) return { ...DEFAULT_PREFS, ...JSON.parse(saved) };
+      const saved = localStorage.getItem(userPrefsStorageKey);
+      if (saved) {
+        const parsed = JSON.parse(saved) as Partial<UserPreferences>;
+        return {
+          ...DEFAULT_PREFS,
+          ...parsed,
+          displayName: parsed.displayName || session.displayName,
+          email: session.email,
+        };
+      }
     } catch {
-      // ignore storage errors
+      // ignore invalid local preference cache
     }
-    return DEFAULT_PREFS;
+    return {
+      ...DEFAULT_PREFS,
+      displayName: session.displayName,
+      email: session.email,
+    };
   });
 
   const [moodEntries, setMoodEntries] = useState<MoodEntry[]>(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY_MOODS);
-      if (saved) return JSON.parse(saved);
+      const saved = localStorage.getItem(userMoodsStorageKey);
+      if (saved) {
+        const parsed: unknown = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed as MoodEntry[];
+      }
     } catch {
-      // ignore storage errors
+      // ignore invalid local mood cache
     }
     return [];
   });
@@ -199,36 +235,195 @@ export default function App() {
   }, [lang, isRtl]);
 
   useEffect(() => {
+    let active = true;
+    setProgressCloudReady(false);
+    setProgressCloudStatus("loading");
+    setProgressCloudError("");
+
+    loadModuleProgress(session)
+      .then((cloudModules) => {
+        if (!active) return;
+        setCompletedModules(cloudModules);
+        setProgressCloudReady(true);
+        setProgressCloudStatus("saved");
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setProgressCloudReady(false);
+        setProgressCloudStatus("error");
+        setProgressCloudError(
+          error instanceof Error ? error.message : "تعذر قراءة تقدم الحساب من قاعدة البيانات."
+        );
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [session.uid, session.idToken, progressReloadKey]);
+
+  useEffect(() => {
+    if (!progressCloudReady) return;
     try {
-      localStorage.setItem(STORAGE_KEY_MODULES, JSON.stringify(completedModules));
+      localStorage.setItem(userModulesStorageKey, JSON.stringify(completedModules));
     } catch {
-      // ignore
+      // The cloud record remains authoritative if local cache storage is unavailable.
     }
-  }, [completedModules]);
+  }, [completedModules, progressCloudReady, userModulesStorageKey]);
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY_PREFS, JSON.stringify(prefs));
+      localStorage.setItem(userPrefsStorageKey, JSON.stringify(prefs));
     } catch {
-      // ignore
+      // Preferences remain available in memory for this session.
     }
-  }, [prefs]);
+  }, [prefs, userPrefsStorageKey]);
+
+  useEffect(() => {
+    let active = true;
+    if (isAdmin) {
+      setAccountRole("admin");
+      return () => { active = false; };
+    }
+    loadCurrentRole(session.idToken)
+      .then((result) => {
+        if (active) setAccountRole(result.role);
+      })
+      .catch(() => {
+        if (active) setAccountRole("recovering");
+      });
+    return () => { active = false; };
+  }, [session.idToken, isAdmin]);
+
+  useEffect(() => {
+    let active = true;
+    setCmsLoadReady(false);
+    setCmsDirty(false);
+    setCmsStatus("loading");
+    setCmsStatusMessage("");
+
+    const loadContent = async () => {
+      try {
+        const draftOrPublished = isAdmin
+          ? await loadCmsDraft(session.idToken)
+          : await loadPublishedCms(session.idToken);
+        const hasValidDraft = isAdmin && isValidAdminContent(draftOrPublished.content);
+        let content = draftOrPublished.content;
+        const draftRevision = isAdmin ? draftOrPublished.revision || 0 : 0;
+
+        if (!isValidAdminContent(content)) {
+          const published = await loadPublishedCms(session.idToken);
+          if (isValidAdminContent(published.content)) content = published.content;
+        }
+
+        if (!active) return;
+        if (isValidAdminContent(content)) {
+          setAdminContent(content);
+        }
+        cmsRevisionRef.current = draftRevision;
+        setCmsRevision(draftRevision);
+        if (isAdmin && !hasValidDraft) {
+          // Seed the first draft from the current published snapshot or the
+          // built-in platform defaults, without publishing automatically.
+          setCmsDirty(true);
+        }
+        setCmsStatus("saved");
+        setCmsStatusMessage("");
+      } catch (error) {
+        if (!active) return;
+        setCmsStatus("error");
+        setCmsStatusMessage(
+          error instanceof Error ? error.message : "تعذر تحميل محتوى المنصة من الخادم."
+        );
+      } finally {
+        if (active) setCmsLoadReady(true);
+      }
+    };
+
+    void loadContent();
+    return () => {
+      active = false;
+    };
+  }, [session.uid, session.idToken, isAdmin]);
+
+  useEffect(() => {
+    if (!cmsLoadReady || !isAdmin || !cmsDirty) return;
+    let active = true;
+    setCmsStatus("saving");
+    const editVersion = cmsEditVersionRef.current;
+    const expectedRevision = cmsRevisionRef.current;
+    const timer = window.setTimeout(() => {
+      saveCmsDraft(session.idToken, adminContent, expectedRevision)
+        .then((result) => {
+          if (!active) return;
+          cmsRevisionRef.current = result.revision;
+          setCmsRevision(result.revision);
+          if (editVersion === cmsEditVersionRef.current) setCmsDirty(false);
+          setCmsStatus("saved");
+          setCmsStatusMessage("");
+        })
+        .catch((error: unknown) => {
+          if (!active) return;
+          setCmsStatus("error");
+          setCmsStatusMessage(
+            error instanceof Error ? error.message : "تعذر حفظ مسودة المحتوى في Firebase."
+          );
+        });
+    }, 650);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [adminContent, cmsDirty, cmsLoadReady, isAdmin, session.idToken]);
+
+  const handlePublishCms = async (): Promise<boolean> => {
+    if (!isAdmin || !cmsLoadReady) return false;
+    try {
+      if (cmsDirty) {
+        const saved = await saveCmsDraft(session.idToken, adminContent, cmsRevisionRef.current);
+        cmsRevisionRef.current = saved.revision;
+        setCmsRevision(saved.revision);
+        setCmsDirty(false);
+      }
+      const result = await publishCmsDraft(session.idToken);
+      setCmsRevision(result.revision);
+      setCmsStatus("published");
+      setCmsStatusMessage("");
+      return true;
+    } catch (error) {
+      setCmsStatus("error");
+      setCmsStatusMessage(
+        error instanceof Error ? error.message : "تعذر نشر محتوى المنصة."
+      );
+      return false;
+    }
+  };
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY_ADMIN_CONTENT, JSON.stringify(adminContent));
+      localStorage.setItem(userMoodsStorageKey, JSON.stringify(moodEntries));
     } catch {
-      // Admin content stays in memory when browser storage is full.
+      // Mood entries are local-only in this phase.
     }
-  }, [adminContent]);
+  }, [moodEntries, userMoodsStorageKey]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY_MOODS, JSON.stringify(moodEntries));
-    } catch {
-      // ignore
-    }
-  }, [moodEntries]);
+    if (!progressCloudReady) return;
+    setProgressCloudStatus("saving");
+    const timer = window.setTimeout(() => {
+      syncModuleProgress(session, completedModules)
+        .then(() => {
+          setProgressCloudStatus("saved");
+          setProgressCloudError("");
+        })
+        .catch((error: unknown) => {
+          setProgressCloudStatus("error");
+          setProgressCloudError(
+            error instanceof Error ? error.message : "تعذر حفظ التقدم في قاعدة البيانات."
+          );
+        });
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [completedModules, progressCloudReady, session]);
 
   useEffect(() => {
     const onOutsideClick = (e: MouseEvent) => {
@@ -255,6 +450,7 @@ export default function App() {
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   const toggleModule = (moduleId: string) => {
+    if (!progressCloudReady) return;
     setCompletedModules((prev) =>
       prev.includes(moduleId) ? prev.filter((id) => id !== moduleId) : [...prev, moduleId]
     );
@@ -396,6 +592,13 @@ export default function App() {
       icon: <Headphones className="w-[18px] h-[18px]" />,
     },
   ];
+  if (accountRole === "specialist") {
+    navItems.push({
+      key: "specialist",
+      label: lang === "ar" ? "لوحة المختص" : lang === "fr" ? "Espace spécialiste" : "Specialist workspace",
+      icon: <ShieldCheck className="w-[18px] h-[18px]" />,
+    });
+  }
 
   const activeSlide = UI_COPY.heroSlides[heroIndex];
   const activeNews = newsArticles[newsIndex] || newsArticles[0] || NEWS_ARTICLES[0];
@@ -408,12 +611,13 @@ export default function App() {
         {/* User Greeting Block */}
         <div className="flex flex-col items-center text-center mb-5">
           <div className="relative">
-            <img
-              src={USER_AVATAR_IMAGE}
-              alt={prefs.displayName}
-              referrerPolicy="no-referrer"
-              className="w-[74px] h-[74px] rounded-full object-cover border-[3px] border-white shadow-sm bg-[#DAE9F2]"
-            />
+            <div
+              role="img"
+              aria-label={prefs.displayName}
+              className="w-[74px] h-[74px] rounded-full border-[3px] border-white shadow-sm bg-[#DAE9F2] text-[#0D6241] flex items-center justify-center text-[28px] font-extrabold"
+            >
+              {prefs.displayName.trim().charAt(0) || "م"}
+            </div>
             <span
               className="absolute bottom-0 end-0.5 w-6 h-6 rounded-full bg-[#17904B] border-2 border-white flex items-center justify-center text-white"
               aria-hidden="true"
@@ -712,6 +916,63 @@ export default function App() {
 
         {/* Scrollable Workspace Content */}
         <main className="flex-1 px-4 md:px-6 xl:px-7 py-4 md:py-5 max-w-[1380px] w-full mx-auto space-y-5">
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex items-center justify-between gap-3 px-1 text-[11px] text-[#587079]"
+          >
+            <span title={progressCloudError || undefined}>
+              {lang === "ar"
+                ? progressCloudStatus === "loading"
+                  ? "جارٍ تحميل تقدمك من الحساب..."
+                  : progressCloudStatus === "saving"
+                  ? "جارٍ مزامنة تقدمك مع حسابك..."
+                  : progressCloudStatus === "error"
+                  ? "تعذرت مزامنة التقدم السحابي."
+                  : "تقدمك محفوظ في حسابك."
+                : lang === "fr"
+                ? progressCloudStatus === "loading"
+                  ? "Chargement de votre progression..."
+                  : progressCloudStatus === "saving"
+                  ? "Synchronisation de votre progression..."
+                  : progressCloudStatus === "error"
+                  ? "La synchronisation est indisponible."
+                  : "Votre progression est enregistrée."
+                : progressCloudStatus === "loading"
+                ? "Loading your account progress..."
+                : progressCloudStatus === "saving"
+                ? "Syncing your progress..."
+                : progressCloudStatus === "error"
+                ? "Cloud progress sync failed."
+                : "Your progress is saved to your account."}
+            </span>
+            {progressCloudStatus === "error" && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (progressCloudReady) {
+                    setProgressCloudStatus("saving");
+                    syncModuleProgress(session, completedModules)
+                      .then(() => {
+                        setProgressCloudStatus("saved");
+                        setProgressCloudError("");
+                      })
+                      .catch((error: unknown) => {
+                        setProgressCloudStatus("error");
+                        setProgressCloudError(
+                          error instanceof Error ? error.message : "تعذر حفظ التقدم."
+                        );
+                      });
+                  } else {
+                    setProgressReloadKey((value) => value + 1);
+                  }
+                }}
+                className="shrink-0 font-bold text-[#0D6241] hover:underline"
+              >
+                {lang === "ar" ? "إعادة المحاولة" : lang === "fr" ? "Réessayer" : "Retry"}
+              </button>
+            )}
+          </div>
           {route === "home" && (
             <div className="space-y-5 animate-gentle-in">
               {/* HERO BANNER */}
@@ -1016,10 +1277,25 @@ export default function App() {
           )}
 
           {route === "centers" && (
-            <CentersView language={lang} initialSelectedId={selectedCenterId} centers={centers} />
+            <CentersView
+              language={lang}
+              initialSelectedId={selectedCenterId}
+              centers={centers}
+              accessToken={session.idToken}
+            />
           )}
 
-          {route === "support" && <SupportView language={lang} />}
+          {route === "support" && (
+            <SupportView
+              language={lang}
+              accessToken={session.idToken}
+              onBrowseCenters={() => navigate("centers")}
+            />
+          )}
+
+          {route === "specialist" && accountRole === "specialist" && (
+            <SpecialistInbox accessToken={session.idToken} language={lang} />
+          )}
 
           {route === "services" && <ServicesView language={lang} services={services} />}
 
@@ -1029,7 +1305,9 @@ export default function App() {
             <SettingsView
               prefs={prefs}
               onUpdatePrefs={handleUpdatePrefs}
-              onResetProgress={() => setCompletedModules(DEFAULT_COMPLETED_MODULES)}
+              onResetProgress={() => {
+                if (progressCloudReady) setCompletedModules([]);
+              }}
             />
           )}
 
@@ -1037,7 +1315,7 @@ export default function App() {
 
           {/* TRUST FOOTER STRIP matching screenshot */}
           <footer
-            onClick={(event) => {
+            onClick={isAdmin ? (event) => {
               const now = Date.now();
               if (now - adminFooterTap.current.lastAt > 1800) {
                 adminFooterTap.current = { count: 1, lastAt: now };
@@ -1048,8 +1326,8 @@ export default function App() {
                 adminFooterTap.current = { count: 0, lastAt: 0 };
                 setAdminOpen(true);
               }
-            }}
-            className="relative rounded-[18px] bg-[#E8F2F1] border border-[#D4E4E2] overflow-hidden min-h-[78px] flex items-center mt-2">
+            } : undefined}
+            className={`relative rounded-[18px] bg-[#E8F2F1] border border-[#D4E4E2] overflow-hidden min-h-[78px] flex items-center mt-2 ${isAdmin ? "cursor-pointer" : ""}`}>
             {/* Flowing Algerian Flag Wave on start corner (RIGHT in RTL) */}
             <div className="hidden md:block absolute top-0 bottom-0 start-0 pointer-events-none">
               <FooterAlgerianWave />
@@ -1176,7 +1454,9 @@ export default function App() {
       <AdminDashboard
         open={adminOpen}
         onClose={() => setAdminOpen(false)}
-        onOpen={() => setAdminOpen(true)}
+        onOpen={() => {
+          if (isAdmin) setAdminOpen(true);
+        }}
         language={lang}
         route={route}
         content={adminContent}
@@ -1187,14 +1467,28 @@ export default function App() {
           news: NEWS_ARTICLES,
           faqs: FAQ_ITEMS,
         }}
+        cmsStatus={cmsStatus}
+        cmsStatusMessage={cmsStatusMessage}
+        onPublish={handlePublishCms}
+        onManageAppointments={() => setAdminWorkflowOpen(true)}
         onContentChange={(next) => {
+          cmsEditVersionRef.current += 1;
           setAdminContent(next);
+          setCmsDirty(true);
           setActiveProgramId((current) => next.programs.some((program) => program.id === current)
             ? current
             : next.programs[0]?.id || "family");
           setNewsIndex((current) => Math.min(current, Math.max(0, next.news.length - 1)));
         }}
       />
+
+      {isAdmin && adminWorkflowOpen && (
+        <AdminAppointmentsPanel
+          accessToken={session.idToken}
+          language={lang}
+          onClose={() => setAdminWorkflowOpen(false)}
+        />
+      )}
 
       {/* Logout Confirmation Modal */}
       {logoutModalOpen && (
@@ -1214,7 +1508,7 @@ export default function App() {
             </h3>
             <p className="text-sm text-[#4B6472]">
               {lang === "ar"
-                ? "هل تريد مسح الجلسة والعودة إلى الصفحة الرئيسية؟"
+                ? "هل تريد تسجيل الخروج من حسابك على هذا الجهاز؟"
                 : lang === "fr"
                 ? "Souhaitez-vous fermer votre session locale ?"
                 : "Would you like to end this local session?"}
@@ -1231,7 +1525,7 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   setLogoutModalOpen(false);
-                  navigate("home");
+                  onSignOut();
                 }}
                 className="flex-1 py-2.5 rounded-xl bg-[#0D6241] text-white text-sm font-semibold cursor-pointer"
               >
@@ -1242,5 +1536,73 @@ export default function App() {
         </div>
       )}
     </div>
+  );
+}
+
+
+export default function App() {
+  const [authReady, setAuthReady] = useState(false);
+  const [session, setSession] = useState<AuthSession | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+
+    restoreAuthSession()
+      .then(async (restoredSession) => {
+        if (!active || !restoredSession) return;
+        const adminAccess = await getAdminAccess(restoredSession);
+        if (!active) return;
+        setIsAdmin(adminAccess);
+        setSession(restoredSession);
+      })
+      .catch(() => {
+        clearAuthSession();
+      })
+      .finally(() => {
+        if (active) setAuthReady(true);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleAuthenticated = async (authenticatedSession: AuthSession) => {
+    const adminAccess = await getAdminAccess(authenticatedSession);
+    setIsAdmin(adminAccess);
+    setSession(authenticatedSession);
+  };
+
+  const handleSignOut = () => {
+    clearAuthSession();
+    setIsAdmin(false);
+    setSession(null);
+  };
+
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-[#F3F8F7] flex items-center justify-center px-4" dir="rtl">
+        <div className="text-center">
+          <div className="mx-auto w-12 h-12 rounded-2xl bg-[#0D6241] text-white flex items-center justify-center animate-pulse">
+            <Sprout className="w-6 h-6" />
+          </div>
+          <p className="mt-4 text-sm font-bold text-[#355260]">جارٍ التحقق من جلسة الدخول...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!session) {
+    return <AuthGate onAuthenticated={handleAuthenticated} />;
+  }
+
+  return (
+    <RecoveryDashboard
+      key={session.uid}
+      session={session}
+      isAdmin={isAdmin}
+      onSignOut={handleSignOut}
+    />
   );
 }

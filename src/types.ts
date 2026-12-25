@@ -8,7 +8,8 @@ export type NavRoute =
   | "services"
   | "svg-studio"
   | "settings"
-  | "help";
+  | "help"
+  | "specialist";
 
 export type LocalizedText = {
   ar: string;

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   BookOpen,
   Calendar,
@@ -16,6 +16,8 @@ import {
   Phone,
   Search,
   ShieldCheck,
+  Sparkles,
+  MessageCircle,
   Sprout,
   Users,
   Wind,
@@ -27,6 +29,14 @@ import {
   TREATMENT_CENTERS,
   t,
 } from "../data/platformData";
+import {
+  cancelMyAppointment,
+  createAppointmentRequest,
+  createCalmCard,
+  askPlatformAssistant,
+  loadMyAppointments,
+} from "../lib/apiClient";
+import type { AppointmentRecord } from "../lib/apiClient";
 import {
   FAQItem,
   Language,
@@ -353,10 +363,12 @@ export function CentersView({
   language,
   initialSelectedId,
   centers = TREATMENT_CENTERS,
+  accessToken,
 }: {
   language: Language;
   initialSelectedId?: string | null;
   centers?: TreatmentCenter[];
+  accessToken: string;
 }) {
   const [query, setQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<"all" | TreatmentCenter["type"]>("all");
@@ -364,6 +376,57 @@ export function CentersView({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [bookingCenter, setBookingCenter] = useState<TreatmentCenter | null>(null);
   const [bookingSent, setBookingSent] = useState(false);
+  const [bookingAlias, setBookingAlias] = useState("");
+  const [bookingPhone, setBookingPhone] = useState("");
+  const [bookingConsent, setBookingConsent] = useState(false);
+  const [bookingSubmitting, setBookingSubmitting] = useState(false);
+  const [bookingError, setBookingError] = useState("");
+  const [myAppointments, setMyAppointments] = useState<AppointmentRecord[]>([]);
+  const [appointmentsLoading, setAppointmentsLoading] = useState(true);
+  const [appointmentActionId, setAppointmentActionId] = useState<string | null>(null);
+  const [appointmentMessage, setAppointmentMessage] = useState("");
+
+  const refreshMyAppointments = useCallback(async () => {
+    setAppointmentsLoading(true);
+    try {
+      const result = await loadMyAppointments(accessToken);
+      setMyAppointments(result.appointments);
+    } catch (error) {
+      setAppointmentMessage(error instanceof Error ? error.message : "تعذر تحميل طلباتك.");
+    } finally {
+      setAppointmentsLoading(false);
+    }
+  }, [accessToken]);
+
+  useEffect(() => {
+    void refreshMyAppointments();
+  }, [refreshMyAppointments]);
+
+  const handleCancelAppointment = async (appointment: AppointmentRecord) => {
+    if (appointment.status !== "requested" || appointmentActionId) return;
+    setAppointmentActionId(appointment.id);
+    setAppointmentMessage("");
+    try {
+      await cancelMyAppointment(accessToken, appointment.id);
+      setAppointmentMessage(language === "ar" ? "تم إلغاء الطلب." : language === "fr" ? "Demande annulée." : "Request cancelled.");
+      await refreshMyAppointments();
+    } catch (error) {
+      setAppointmentMessage(error instanceof Error ? error.message : "تعذر إلغاء الطلب.");
+    } finally {
+      setAppointmentActionId(null);
+    }
+  };
+
+  const appointmentStatusLabel = (status: AppointmentRecord["status"]) => {
+    const labels: Record<AppointmentRecord["status"], { ar: string; fr: string; en: string }> = {
+      requested: { ar: "قيد المراجعة", fr: "En attente", en: "Requested" },
+      accepted: { ar: "مقبول", fr: "Accepté", en: "Accepted" },
+      declined: { ar: "تعذر القبول", fr: "Refusé", en: "Declined" },
+      completed: { ar: "مكتمل", fr: "Terminé", en: "Completed" },
+      cancelled: { ar: "ملغى", fr: "Annulé", en: "Cancelled" },
+    };
+    return t(labels[status], language);
+  };
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -554,6 +617,10 @@ export function CentersView({
                         onClick={() => {
                           setBookingCenter(center);
                           setBookingSent(false);
+                          setBookingAlias("");
+                          setBookingPhone("");
+                          setBookingConsent(false);
+                          setBookingError("");
                         }}
                         className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#17904B] hover:bg-[#12783E] text-white cursor-pointer whitespace-nowrap"
                       >
@@ -572,6 +639,54 @@ export function CentersView({
           )}
         </div>
       </div>
+
+      <section className="surface-card rounded-[20px] p-5 md:p-6 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-extrabold text-[#0C2B3C]">
+            {language === "ar" ? "طلباتي السابقة" : language === "fr" ? "Mes demandes" : "My visit requests"}
+          </h2>
+          <button
+            type="button"
+            onClick={() => void refreshMyAppointments()}
+            disabled={appointmentsLoading}
+            className="rounded-lg bg-[#EEF5F5] px-3 py-2 text-xs font-bold text-[#31515d] disabled:opacity-50"
+          >
+            {language === "ar" ? "تحديث" : language === "fr" ? "Actualiser" : "Refresh"}
+          </button>
+        </div>
+        {appointmentMessage && (
+          <p role="status" className="text-xs text-[#4B6472]">{appointmentMessage}</p>
+        )}
+        {appointmentsLoading ? (
+          <p className="text-xs text-[#647E8B] py-3">{language === "ar" ? "جارٍ تحميل الطلبات..." : "Loading requests..."}</p>
+        ) : myAppointments.length === 0 ? (
+          <p className="text-xs text-[#647E8B] py-3">{language === "ar" ? "لا توجد طلبات مسجلة على حسابك." : language === "fr" ? "Aucune demande enregistrée." : "No requests have been recorded for your account."}</p>
+        ) : (
+          <div className="space-y-2.5">
+            {myAppointments.map((appointment) => (
+              <article key={appointment.id} className="rounded-xl border border-[#E0ECEB] bg-[#F8FCFC] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <p className="font-bold text-sm text-[#0C2B3C]">{appointment.centerName}</p>
+                  <p className="text-xs text-[#647E8B] font-mono">{appointment.id}</p>
+                  <span className="inline-flex rounded-full bg-[#E6F4EC] px-2.5 py-1 text-[10px] font-bold text-[#0D6241]">
+                    {appointmentStatusLabel(appointment.status)}
+                  </span>
+                </div>
+                {appointment.status === "requested" && (
+                  <button
+                    type="button"
+                    onClick={() => void handleCancelAppointment(appointment)}
+                    disabled={appointmentActionId !== null}
+                    className="rounded-lg bg-[#F9ECEB] px-3 py-2 text-xs font-bold text-[#9C3434] disabled:opacity-50"
+                  >
+                    {language === "ar" ? "إلغاء الطلب" : language === "fr" ? "Annuler" : "Cancel request"}
+                  </button>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
 
       {/* Appointment Request Modal */}
       {bookingCenter && (
@@ -617,15 +732,37 @@ export function CentersView({
               </div>
             ) : (
               <form
-                onSubmit={(e) => {
+                onSubmit={async (e) => {
                   e.preventDefault();
-                  setBookingSent(true);
+                  if (!bookingCenter || bookingSubmitting) return;
+                  setBookingSubmitting(true);
+                  setBookingError("");
+                  try {
+                    await createAppointmentRequest(accessToken, {
+                      centerId: bookingCenter.id,
+                      centerName: t(bookingCenter.name, language),
+                      contactAlias: bookingAlias,
+                      contactPhone: bookingPhone,
+                      consentDataProcessing: true,
+                    });
+                    setBookingSent(true);
+                    await refreshMyAppointments();
+                  } catch (error) {
+                    setBookingError(error instanceof Error ? error.message : "تعذر إرسال طلب الموعد.");
+                  } finally {
+                    setBookingSubmitting(false);
+                  }
                 }}
                 className="mt-4 space-y-3"
               >
                 <input
                   required
+                  minLength={2}
+                  maxLength={80}
+                  value={bookingAlias}
+                  onChange={(e) => setBookingAlias(e.target.value)}
                   type="text"
+                  autoComplete="given-name"
                   placeholder={
                     language === "ar"
                       ? "الاسم المستعار أو الأول"
@@ -637,7 +774,12 @@ export function CentersView({
                 />
                 <input
                   required
+                  minLength={6}
+                  maxLength={30}
+                  value={bookingPhone}
+                  onChange={(e) => setBookingPhone(e.target.value)}
                   type="tel"
+                  autoComplete="tel"
                   placeholder={
                     language === "ar"
                       ? "رقم الهاتف للتواصل السري"
@@ -647,6 +789,27 @@ export function CentersView({
                   }
                   className="w-full rounded-xl border border-[#D4E2E4] bg-[#F8FCFD] px-3.5 py-2.5 text-sm"
                 />
+                <label className="flex items-start gap-2 text-xs leading-relaxed text-[#4B6472]">
+                  <input
+                    required
+                    type="checkbox"
+                    checked={bookingConsent}
+                    onChange={(e) => setBookingConsent(e.target.checked)}
+                    className="mt-0.5 accent-[#17904B]"
+                  />
+                  <span>
+                    {language === "ar"
+                      ? "أوافق على استخدام الاسم المستعار ورقم الهاتف لإرسال طلب الموعد والتواصل بشأنه فقط."
+                      : language === "fr"
+                      ? "J’accepte que mon pseudonyme et mon téléphone soient utilisés uniquement pour traiter cette demande."
+                      : "I agree to use my alias and phone number only to process this visit request."}
+                  </span>
+                </label>
+                {bookingError && (
+                  <p role="alert" className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700">
+                    {bookingError}
+                  </p>
+                )}
                 <div className="flex gap-2.5 pt-2">
                   <button
                     type="button"
@@ -657,9 +820,12 @@ export function CentersView({
                   </button>
                   <button
                     type="submit"
-                    className="flex-1 py-2.5 rounded-xl bg-[#17904B] hover:bg-[#12783E] text-white text-sm font-semibold cursor-pointer"
+                    disabled={!bookingConsent || bookingSubmitting}
+                    className="flex-1 py-2.5 rounded-xl bg-[#17904B] hover:bg-[#12783E] text-white text-sm font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    {language === "ar" ? "إرسال الطلب" : "Submit"}
+                    {bookingSubmitting
+                      ? (language === "ar" ? "جارٍ الإرسال..." : "Sending...")
+                      : language === "ar" ? "إرسال الطلب" : "Submit"}
                   </button>
                 </div>
               </form>
@@ -672,12 +838,142 @@ export function CentersView({
 }
 
 /* ==================== SUPPORT VIEW ==================== */
-export function SupportView({ language }: { language: Language }) {
+export function SupportView({
+  language,
+  accessToken,
+  onBrowseCenters,
+}: {
+  language: Language;
+  accessToken: string;
+  onBrowseCenters: () => void;
+}) {
   const [breathingActive, setBreathingActive] = useState(true);
-  const [messageSent, setMessageSent] = useState(false);
+  const [calmTheme, setCalmTheme] = useState<"hope" | "patience" | "new_step" | "self_care">("hope");
+  const [calmCard, setCalmCard] = useState<{ headline: string; subline: string } | null>(null);
+  const [calmLoading, setCalmLoading] = useState(false);
+  const [calmError, setCalmError] = useState("");
+  const [assistantQuestion, setAssistantQuestion] = useState("");
+  const [assistantReply, setAssistantReply] = useState("");
+  const [assistantLoading, setAssistantLoading] = useState(false);
+  const [assistantError, setAssistantError] = useState("");
+
+  const submitAssistantQuestion = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const question = assistantQuestion.trim();
+    if (!question || assistantLoading) return;
+    setAssistantLoading(true);
+    setAssistantError("");
+    setAssistantReply("");
+    try {
+      const result = await askPlatformAssistant(accessToken, question, language);
+      setAssistantReply(result.reply);
+      setAssistantQuestion("");
+    } catch (error) {
+      setAssistantError(error instanceof Error ? error.message : "تعذر الاتصال بالمساعد.");
+    } finally {
+      setAssistantLoading(false);
+    }
+  };
 
   return (
     <div className="space-y-5 animate-gentle-in">
+      <section className="surface-card rounded-[20px] p-5 md:p-6 space-y-4">
+        <div className="flex items-center gap-2 text-[#0D6241]">
+          <Sparkles className="w-5 h-5" />
+          <h2 className="font-extrabold">{language === "ar" ? "بطاقة دعم هادئة" : language === "fr" ? "Carte d’encouragement" : "Calm support card"}</h2>
+        </div>
+        <p className="text-xs text-[#4B6472]">
+          {language === "ar"
+            ? "أنشئ رسالة تشجيع عامة دون إدخال معلومات شخصية. لا تُحفظ اختياراتك أو البطاقة في الحساب."
+            : language === "fr"
+            ? "Générez un message d’encouragement général sans saisir d’informations personnelles. Rien n’est enregistré."
+            : "Generate a general encouragement message without entering personal information. Your choice and card are not saved."}
+        </p>
+        <div className="flex flex-col sm:flex-row gap-3">
+          <select
+            value={calmTheme}
+            onChange={(event) => setCalmTheme(event.target.value as typeof calmTheme)}
+            className="flex-1 rounded-xl border border-[#D4E2E4] bg-[#F8FCFD] px-3.5 py-2.5 text-sm"
+          >
+            <option value="hope">{language === "ar" ? "الأمل" : language === "fr" ? "Espoir" : "Hope"}</option>
+            <option value="patience">{language === "ar" ? "الصبر" : language === "fr" ? "Patience" : "Patience"}</option>
+            <option value="new_step">{language === "ar" ? "خطوة جديدة" : language === "fr" ? "Nouveau départ" : "A new step"}</option>
+            <option value="self_care">{language === "ar" ? "العناية بالنفس" : language === "fr" ? "Prendre soin de soi" : "Self-care"}</option>
+          </select>
+          <button
+            type="button"
+            disabled={calmLoading}
+            onClick={async () => {
+              setCalmLoading(true);
+              setCalmError("");
+              try {
+                const result = await createCalmCard(accessToken, calmTheme, language);
+                setCalmCard(result);
+              } catch (error) {
+                setCalmError(error instanceof Error ? error.message : "تعذر إنشاء البطاقة.");
+              } finally {
+                setCalmLoading(false);
+              }
+            }}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0D6241] px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+          >
+            <Sparkles className="w-4 h-4" />
+            {calmLoading ? (language === "ar" ? "جارٍ الإنشاء..." : "Generating...")
+              : (language === "ar" ? "إنشاء بطاقة" : language === "fr" ? "Créer la carte" : "Create card")}
+          </button>
+        </div>
+        {calmError && <p role="alert" className="text-xs text-red-700">{calmError}</p>}
+        {calmCard && (
+          <div className="rounded-2xl border border-[#C6E5D2] bg-[#E6F4EC] p-5 text-center space-y-2">
+            <p className="font-extrabold text-lg text-[#0D6241]">{calmCard.headline}</p>
+            <p className="text-sm leading-relaxed text-[#355260]">{calmCard.subline}</p>
+          </div>
+        )}
+      </section>
+
+      <section className="surface-card rounded-[20px] p-5 md:p-6 space-y-4">
+        <div className="flex items-center gap-2 text-[#0D6241]">
+          <MessageCircle className="w-5 h-5" />
+          <h2 className="font-extrabold">{language === "ar" ? "مساعد معلومات المنصة" : language === "fr" ? "Assistant d’information" : "Platform information assistant"}</h2>
+        </div>
+        <p className="text-xs leading-relaxed text-[#4B6472]">
+          {language === "ar"
+            ? "اسأل عن طريقة استخدام المنصة وخدماتها فقط. لا تكتب بياناتك الشخصية أو تفاصيل صحية خاصة. المساعد للتوجيه المعلوماتي وليس للتشخيص أو العلاج."
+            : language === "fr"
+            ? "Posez uniquement des questions sur la plateforme et ses services. N’envoyez aucune donnée personnelle ou information médicale privée. Cet assistant informe, il ne diagnostique ni ne soigne."
+            : "Ask only about using the platform and its services. Do not enter personal details or private health information. This assistant provides information, not diagnosis or treatment."}
+        </p>
+        <form onSubmit={(event) => void submitAssistantQuestion(event)} className="space-y-3">
+          <textarea
+            value={assistantQuestion}
+            onChange={(event) => setAssistantQuestion(event.target.value)}
+            maxLength={1200}
+            rows={3}
+            required
+            placeholder={language === "ar" ? "كيف أجد مركزاً قريباً؟" : language === "fr" ? "Comment trouver un centre ?" : "How do I find a centre?"}
+            className="w-full rounded-xl border border-[#D4E2E4] bg-[#F8FCFD] px-3.5 py-3 text-sm resize-y"
+          />
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={assistantLoading || !assistantQuestion.trim()}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#0D6241] px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+            >
+              <MessageCircle className="w-4 h-4" />
+              {assistantLoading
+                ? (language === "ar" ? "جارٍ التحضير..." : "Preparing...")
+                : (language === "ar" ? "إرسال السؤال" : language === "fr" ? "Envoyer" : "Send question")}
+            </button>
+          </div>
+        </form>
+        {assistantError && <p role="alert" className="text-xs text-red-700">{assistantError}</p>}
+        {assistantReply && (
+          <div role="status" className="rounded-2xl border border-[#C6E5D2] bg-[#E6F4EC] p-4 text-sm leading-relaxed text-[#244A3B] whitespace-pre-wrap">
+            {assistantReply}
+          </div>
+        )}
+      </section>
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Guided Breathing Exercise */}
         <div className="lg:col-span-5 surface-card rounded-[20px] p-6 flex flex-col items-center text-center">
@@ -742,104 +1038,43 @@ export function SupportView({ language }: { language: Language }) {
           </button>
         </div>
 
-        {/* Confidential Counselor Contact Form */}
+        {/* Consent-based appointment path */}
         <div className="lg:col-span-7 surface-card rounded-[20px] overflow-hidden">
           <div className="bg-[#0D6241] text-white px-6 py-3.5 flex items-center gap-2 font-bold text-sm">
             <Heart className="w-4 h-4" />
             <span>
               {language === "ar"
-                ? "تواصل مع أخصائي نفسي"
+                ? "التواصل مع فريق المرافقة"
                 : language === "fr"
-                ? "Contacter un psychologue"
-                : "Speak With a Specialist"}
+                ? "Contacter l’équipe d’accompagnement"
+                : "Contact the care team"}
             </span>
           </div>
-          <div className="p-6">
-            {messageSent ? (
-              <div className="rounded-xl bg-[#E6F4EC] border border-[#C6E6D2] p-6 text-center space-y-2">
-                <CheckCircle2 className="w-9 h-9 text-[#17904B] mx-auto" />
-                <h3 className="font-bold text-[#0D6241]">
-                  {language === "ar"
-                    ? "تم استلام رسالتك السرية"
-                    : language === "fr"
-                    ? "Votre message confidentiel est envoyé"
-                    : "Your confidential note was received"}
-                </h3>
-                <p className="text-sm text-[#355260]">
-                  {language === "ar"
-                    ? "يتواصل معك فريق المرافقة خلال ساعات العمل الرسمية."
-                    : "A care specialist responds during office hours."}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setMessageSent(false)}
-                  className="mt-2 px-4 py-2 rounded-xl bg-white border border-[#BFDDCF] text-sm font-semibold text-[#0D6241] cursor-pointer"
-                >
-                  {language === "ar" ? "إرسال رسالة جديدة" : "Send another"}
-                </button>
-              </div>
-            ) : (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  setMessageSent(true);
-                }}
-                className="space-y-4"
-              >
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div>
-                    <label className="block text-xs font-semibold text-[#4B6472] mb-1.5">
-                      {language === "ar" ? "الاسم أو اللقب" : "Name or alias"}
-                    </label>
-                    <input
-                      required
-                      type="text"
-                      className="w-full rounded-xl border border-[#D4E2E4] bg-[#F8FCFD] px-3.5 py-2.5 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[#4B6472] mb-1.5">
-                      {language === "ar" ? "نوع الدعم المطلوب" : "Support topic"}
-                    </label>
-                    <select className="w-full rounded-xl border border-[#D4E2E4] bg-[#F8FCFD] px-3.5 py-2.5 text-sm">
-                      <option>
-                        {language === "ar" ? "استماع ودعم فردي" : "Individual counseling"}
-                      </option>
-                      <option>
-                        {language === "ar" ? "إرشاد أسري" : "Family guidance"}
-                      </option>
-                      <option>
-                        {language === "ar" ? "الوقاية من الانتكاسة" : "Relapse prevention"}
-                      </option>
-                    </select>
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#4B6472] mb-1.5">
-                    {language === "ar" ? "رسالتك (سرية تماماً)" : "Your message (confidential)"}
-                  </label>
-                  <textarea
-                    required
-                    rows={4}
-                    className="w-full rounded-xl border border-[#D4E2E4] bg-[#F8FCFD] px-3.5 py-2.5 text-sm resize-none"
-                  />
-                </div>
-                <div className="flex items-center justify-between gap-3 flex-wrap">
-                  <span className="inline-flex items-center gap-1.5 text-xs text-[#4B6472]">
-                    <Lock className="w-3.5 h-3.5 text-[#0D6241]" />
-                    {language === "ar"
-                      ? "محمي بسرية طبية كاملة"
-                      : "Protected with strict confidentiality"}
-                  </span>
-                  <button
-                    type="submit"
-                    className="px-6 py-2.5 rounded-xl bg-[#17904B] hover:bg-[#12783E] text-white text-sm font-semibold cursor-pointer"
-                  >
-                    {language === "ar" ? "إرسال الطلب" : "Send Request"}
-                  </button>
-                </div>
-              </form>
-            )}
+          <div className="p-6 space-y-4">
+            <p className="text-sm leading-relaxed text-[#355260]">
+              {language === "ar"
+                ? "لإرسال طلب تواصل حقيقي، اختر مركزاً من الدليل واملأ نموذج الموعد بموافقتك. لا نرسل مذكراتك أو نصوصك الشخصية عبر هذا القسم."
+                : language === "fr"
+                ? "Pour envoyer une vraie demande, choisissez un centre et utilisez le formulaire de rendez-vous avec votre consentement. Vos notes privées ne sont pas transmises."
+                : "To send a real request, choose a centre and use the appointment form with your consent. Private journal entries are not sent from this section."}
+            </p>
+            <div className="rounded-xl bg-[#F2F8F6] border border-[#DCE8E7] p-4 flex items-start gap-3">
+              <Lock className="w-5 h-5 text-[#0D6241] shrink-0" />
+              <p className="text-xs leading-relaxed text-[#4B6472]">
+                {language === "ar"
+                  ? "يُطلب الاسم المستعار ورقم التواصل فقط، ولا يُرسل الطلب إلا بعد موافقتك الصريحة."
+                  : language === "fr"
+                  ? "Seuls un pseudonyme et un numéro de contact sont demandés, après votre accord explicite."
+                  : "Only an alias and contact number are requested, and the request is sent only after your explicit consent."}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onBrowseCenters}
+              className="w-full px-6 py-3 rounded-xl bg-[#17904B] hover:bg-[#12783E] text-white text-sm font-semibold cursor-pointer"
+            >
+              {language === "ar" ? "استعراض المراكز وطلب موعد" : language === "fr" ? "Voir les centres et demander un rendez-vous" : "Browse centres and request a visit"}
+            </button>
           </div>
         </div>
       </div>
