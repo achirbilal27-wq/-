@@ -152,3 +152,15 @@ export async function createCalmCard(
     body: JSON.stringify({ theme, language }),
   });
 }
+
+
+export async function loadMyAppointments(idToken: string): Promise<{ appointments: AppointmentRecord[] }> {
+  return request(idToken, "/api/appointments/mine");
+}
+
+export async function cancelMyAppointment(idToken: string, appointmentId: string): Promise<{ cancelled: boolean }> {
+  return request(idToken, "/api/appointments/" + encodeURIComponent(appointmentId) + "/cancel", {
+    method: "POST",
+    body: "{}",
+  });
+}
