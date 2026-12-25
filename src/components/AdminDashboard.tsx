@@ -19,7 +19,7 @@ type VisualPatch = {
   x?: number;
   y?: number;
   order?: number;
-  original?: { text?: string; src?: string; color?: string; fontFamily?: string; translate?: string; order?: string };
+  original?: { text?: string; src?: string; color?: string; fontFamily?: string; translate?: string; order?: string; tagName?: string; className?: string };
 };
 type PatchMap = Record<string, VisualPatch>;
 type Selection = { key: string; path: number[]; tag: string; kind: "text" | "image" | "element"; label: string };
@@ -274,14 +274,24 @@ export function AdminDashboard({
       const path = key.slice(prefix.length).split(".").filter(Boolean).map(Number);
       const element = resolveElementPath(root, path);
       if (!element || element.closest(".recovery-admin-layer")) return;
-      if (patch.text !== undefined && !(element instanceof HTMLImageElement)) applyText(element, patch.text);
-      if (element instanceof HTMLImageElement && isSafeImageSource(patch.src)) element.src = patch.src;
+      if (patch.original?.tagName && element.tagName.toLowerCase() !== patch.original.tagName) return;
+      if (patch.original?.className && element.className !== patch.original.className) return;
+      if (patch.text !== undefined && !(element instanceof HTMLImageElement)) {
+        const directText = getDirectText(element);
+        if (patch.original?.text !== undefined && directText !== patch.original.text && directText !== patch.text) return;
+        applyText(element, patch.text);
+      }
+      if (element instanceof HTMLImageElement && isSafeImageSource(patch.src)) {
+        const currentSrc = element.getAttribute("src") || element.src;
+        if (patch.original?.src && currentSrc !== patch.original.src && currentSrc !== patch.src) return;
+        element.src = patch.src;
+      }
       if (patch.color) element.style.color = patch.color;
       if (patch.fontFamily) element.style.fontFamily = patch.fontFamily;
       if (patch.x !== undefined || patch.y !== undefined) element.style.translate = (patch.x || 0) + "px " + (patch.y || 0) + "px";
       if (patch.order !== undefined) element.style.order = String(patch.order);
     });
-  }, [patches, route, content]);
+  });
 
   useEffect(() => {
     setJsonDraft(JSON.stringify(content[collection], null, 2));
@@ -371,6 +381,8 @@ export function AdminDashboard({
         fontFamily: drag.element.style.fontFamily,
         translate: drag.element.style.translate,
         order: drag.element.style.order,
+        tagName: drag.element.tagName.toLowerCase(),
+        className: drag.element.className,
       };
       setPatches((prev) => ({ ...prev, [drag.key]: { ...previousPatch, original, x, y } }));
       dragRef.current = null;
@@ -401,6 +413,8 @@ export function AdminDashboard({
       fontFamily: element.style.fontFamily,
       translate: element.style.translate,
       order: element.style.order,
+      tagName: element.tagName.toLowerCase(),
+      className: element.className,
     };
     if (selected.kind === "image" && !isSafeImageSource(draftImage)) {
       setMessage(isArabic ? "أدخل رابط صورة HTTP/HTTPS صالحاً أو ارفع صورة من جهازك." : "Use a valid HTTP/HTTPS image URL or upload an image.");
