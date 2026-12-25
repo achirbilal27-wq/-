@@ -17,6 +17,7 @@ import {
   Search,
   ShieldCheck,
   Sparkles,
+  MessageCircle,
   Sprout,
   Users,
   Wind,
@@ -32,6 +33,7 @@ import {
   cancelMyAppointment,
   createAppointmentRequest,
   createCalmCard,
+  askPlatformAssistant,
   loadMyAppointments,
 } from "../lib/apiClient";
 import type { AppointmentRecord } from "../lib/apiClient";
@@ -850,6 +852,28 @@ export function SupportView({
   const [calmCard, setCalmCard] = useState<{ headline: string; subline: string } | null>(null);
   const [calmLoading, setCalmLoading] = useState(false);
   const [calmError, setCalmError] = useState("");
+  const [assistantQuestion, setAssistantQuestion] = useState("");
+  const [assistantReply, setAssistantReply] = useState("");
+  const [assistantLoading, setAssistantLoading] = useState(false);
+  const [assistantError, setAssistantError] = useState("");
+
+  const submitAssistantQuestion = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const question = assistantQuestion.trim();
+    if (!question || assistantLoading) return;
+    setAssistantLoading(true);
+    setAssistantError("");
+    setAssistantReply("");
+    try {
+      const result = await askPlatformAssistant(accessToken, question, language);
+      setAssistantReply(result.reply);
+      setAssistantQuestion("");
+    } catch (error) {
+      setAssistantError(error instanceof Error ? error.message : "تعذر الاتصال بالمساعد.");
+    } finally {
+      setAssistantLoading(false);
+    }
+  };
 
   return (
     <div className="space-y-5 animate-gentle-in">
@@ -903,6 +927,49 @@ export function SupportView({
           <div className="rounded-2xl border border-[#C6E5D2] bg-[#E6F4EC] p-5 text-center space-y-2">
             <p className="font-extrabold text-lg text-[#0D6241]">{calmCard.headline}</p>
             <p className="text-sm leading-relaxed text-[#355260]">{calmCard.subline}</p>
+          </div>
+        )}
+      </section>
+
+      <section className="surface-card rounded-[20px] p-5 md:p-6 space-y-4">
+        <div className="flex items-center gap-2 text-[#0D6241]">
+          <MessageCircle className="w-5 h-5" />
+          <h2 className="font-extrabold">{language === "ar" ? "مساعد معلومات المنصة" : language === "fr" ? "Assistant d’information" : "Platform information assistant"}</h2>
+        </div>
+        <p className="text-xs leading-relaxed text-[#4B6472]">
+          {language === "ar"
+            ? "اسأل عن طريقة استخدام المنصة وخدماتها فقط. لا تكتب بياناتك الشخصية أو تفاصيل صحية خاصة. المساعد للتوجيه المعلوماتي وليس للتشخيص أو العلاج."
+            : language === "fr"
+            ? "Posez uniquement des questions sur la plateforme et ses services. N’envoyez aucune donnée personnelle ou information médicale privée. Cet assistant informe, il ne diagnostique ni ne soigne."
+            : "Ask only about using the platform and its services. Do not enter personal details or private health information. This assistant provides information, not diagnosis or treatment."}
+        </p>
+        <form onSubmit={(event) => void submitAssistantQuestion(event)} className="space-y-3">
+          <textarea
+            value={assistantQuestion}
+            onChange={(event) => setAssistantQuestion(event.target.value)}
+            maxLength={1200}
+            rows={3}
+            required
+            placeholder={language === "ar" ? "كيف أجد مركزاً قريباً؟" : language === "fr" ? "Comment trouver un centre ?" : "How do I find a centre?"}
+            className="w-full rounded-xl border border-[#D4E2E4] bg-[#F8FCFD] px-3.5 py-3 text-sm resize-y"
+          />
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={assistantLoading || !assistantQuestion.trim()}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#0D6241] px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+            >
+              <MessageCircle className="w-4 h-4" />
+              {assistantLoading
+                ? (language === "ar" ? "جارٍ التحضير..." : "Preparing...")
+                : (language === "ar" ? "إرسال السؤال" : language === "fr" ? "Envoyer" : "Send question")}
+            </button>
+          </div>
+        </form>
+        {assistantError && <p role="alert" className="text-xs text-red-700">{assistantError}</p>}
+        {assistantReply && (
+          <div role="status" className="rounded-2xl border border-[#C6E5D2] bg-[#E6F4EC] p-4 text-sm leading-relaxed text-[#244A3B] whitespace-pre-wrap">
+            {assistantReply}
           </div>
         )}
       </section>
