@@ -17,7 +17,7 @@ async function request<T>(
   init: RequestInit = {}
 ): Promise<T> {
   if (!API_BASE_URL) {
-    throw new ApiClientError(0, "خدمة الخادم غير مهيأة بعد. يجب ضبط VITE_API_BASE_URL بعد نشر API.");
+    throw new ApiClientError(0, "هذه الوظيفة تحتاج إلى خدمة خلفية غير متاحة في نسخة GitHub Pages الحالية.");
   }
   const headers = new Headers(init.headers);
   headers.set("Authorization", "Bearer " + idToken);
