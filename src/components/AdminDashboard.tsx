@@ -251,7 +251,7 @@ export function AdminDashboard({
   const [message, setMessage] = useState("");
   const [showPatchList, setShowPatchList] = useState(false);
   const importRef = useRef<HTMLInputElement>(null);
-  const dragRef = useRef<{ element: HTMLElement; key: string; startX: number; startY: number; baseX: number; baseY: number; pointerId: number } | null>(null);
+  const dragRef = useRef<{ element: HTMLElement; key: string; startX: number; startY: number; baseX: number; baseY: number; pointerId: number; original: NonNullable<VisualPatch["original"]> } | null>(null);
 
   const isArabic = language === "ar";
   const collectionLabel = useMemo(() => COLLECTIONS.find((item) => item.key === collection)?.label || "", [collection]);
@@ -347,6 +347,14 @@ export function AdminDashboard({
       event.stopImmediatePropagation();
       const key = routeKey(route, language, path);
       const patch = patches[key] || {};
+      const original = patch.original || {
+        color: element.style.color,
+        fontFamily: element.style.fontFamily,
+        translate: element.style.translate,
+        order: element.style.order,
+        tagName: element.tagName.toLowerCase(),
+        className: element.className,
+      };
       dragRef.current = {
         element,
         key,
@@ -355,6 +363,7 @@ export function AdminDashboard({
         baseX: patch.x || 0,
         baseY: patch.y || 0,
         pointerId: event.pointerId,
+        original,
       };
       element.classList.add("recovery-admin-dragging");
       try { element.setPointerCapture(event.pointerId); } catch { /* ignore */ }
@@ -376,15 +385,7 @@ export function AdminDashboard({
       drag.element.classList.remove("recovery-admin-dragging");
       drag.element.style.translate = x + "px " + y + "px";
       const previousPatch = patches[drag.key] || {};
-      const original = previousPatch.original || {
-        color: drag.element.style.color,
-        fontFamily: drag.element.style.fontFamily,
-        translate: drag.element.style.translate,
-        order: drag.element.style.order,
-        tagName: drag.element.tagName.toLowerCase(),
-        className: drag.element.className,
-      };
-      setPatches((prev) => ({ ...prev, [drag.key]: { ...previousPatch, original, x, y } }));
+      setPatches((prev) => ({ ...prev, [drag.key]: { ...previousPatch, original: drag.original, x, y } }));
       dragRef.current = null;
       setMessage(isArabic ? "تم حفظ موقع العنصر." : "Element position saved.");
     };
@@ -670,7 +671,7 @@ export function AdminDashboard({
                     </div>
                   </div>
                   <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900">
-                    {isArabic ? "تنبيه: هذا المحرر لا يغيّر بيانات التقدم الشخصي أو تفضيلات المستخدم أو سجل المفكرة؛ يقتصر على مجموعات محتوى المنصة الأربع." : "This editor does not modify personal progress, user preferences, or mood journal data. It only manages the four platform content collections."}
+                    {isArabic ? "تنبيه: هذا المحرر لا يغيّر بيانات التقدم الشخصي أو تفضيلات المستخدم أو سجل المفكرة؛ يقتصر على مجموعات محتوى المنصة الخمس." : "This editor does not modify personal progress, user preferences, or mood journal data. It only manages the five platform content collections."}
                   </div>
                 </div>
               )}
@@ -680,7 +681,7 @@ export function AdminDashboard({
                   <div className="rounded-2xl bg-white border border-[#dbe8e9] p-5 space-y-3">
                     <Download className="w-8 h-8 text-[#0d6241]" />
                     <h3 className="font-extrabold text-[#0c2b3c]">{isArabic ? "تصدير نسخة الإدارة" : "Export admin backup"}</h3>
-                    <p className="text-sm text-[#607782]">{isArabic ? "تتضمن مجموعات المحتوى الأربع وتعديلات النصوص والصور والألوان والمواقع فقط." : "Includes the four content collections and saved visual overrides only."}</p>
+                    <p className="text-sm text-[#607782]">{isArabic ? "تتضمن مجموعات المحتوى الخمس وتعديلات النصوص والصور والألوان والمواقع فقط." : "Includes the four content collections and saved visual overrides only."}</p>
                     <button type="button" onClick={exportBackup} className="w-full rounded-xl bg-[#0d6241] text-white py-3 font-bold">{isArabic ? "تحميل ملف JSON" : "Download JSON backup"}</button>
                   </div>
                   <div className="rounded-2xl bg-white border border-[#dbe8e9] p-5 space-y-3">
@@ -692,7 +693,7 @@ export function AdminDashboard({
                   </div>
                   <div className="md:col-span-2 rounded-2xl bg-white border border-[#dbe8e9] p-5 space-y-3">
                     <h3 className="font-extrabold text-[#0c2b3c]">{isArabic ? "استعادة بيانات Recovery DZ الأصلية" : "Restore Recovery DZ defaults"}</h3>
-                    <p className="text-sm text-[#607782]">{isArabic ? "يعيد مجموعات البرامج والمراكز والخدمات والأخبار إلى القيم الموجودة في ملفات المستودع. لا يمس تقدم المستخدم أو تفضيلاته أو المفكرة." : "Restores the four collections to repository defaults. User progress, preferences, and mood journal remain untouched."}</p>
+                    <p className="text-sm text-[#607782]">{isArabic ? "يعيد مجموعات البرامج والمراكز والخدمات والأخبار والأسئلة الشائعة إلى القيم الموجودة في ملفات المستودع. لا يمس تقدم المستخدم أو تفضيلاته أو المفكرة." : "Restores the five collections to repository defaults. User progress, preferences, and mood journal remain untouched."}</p>
                     <button type="button" onClick={restoreContent} className="rounded-xl border border-red-200 text-red-700 px-4 py-2.5 text-sm font-bold">{isArabic ? "استعادة مجموعات المحتوى فقط" : "Restore content collections only"}</button>
                   </div>
                 </div>
