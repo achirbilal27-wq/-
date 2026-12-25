@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   BookOpen,
   Calendar,
@@ -28,7 +28,13 @@ import {
   TREATMENT_CENTERS,
   t,
 } from "../data/platformData";
-import { createAppointmentRequest, createCalmCard } from "../lib/apiClient";
+import {
+  cancelMyAppointment,
+  createAppointmentRequest,
+  createCalmCard,
+  loadMyAppointments,
+} from "../lib/apiClient";
+import type { AppointmentRecord } from "../lib/apiClient";
 import {
   FAQItem,
   Language,
@@ -373,6 +379,52 @@ export function CentersView({
   const [bookingConsent, setBookingConsent] = useState(false);
   const [bookingSubmitting, setBookingSubmitting] = useState(false);
   const [bookingError, setBookingError] = useState("");
+  const [myAppointments, setMyAppointments] = useState<AppointmentRecord[]>([]);
+  const [appointmentsLoading, setAppointmentsLoading] = useState(true);
+  const [appointmentActionId, setAppointmentActionId] = useState<string | null>(null);
+  const [appointmentMessage, setAppointmentMessage] = useState("");
+
+  const refreshMyAppointments = useCallback(async () => {
+    setAppointmentsLoading(true);
+    try {
+      const result = await loadMyAppointments(accessToken);
+      setMyAppointments(result.appointments);
+    } catch (error) {
+      setAppointmentMessage(error instanceof Error ? error.message : "تعذر تحميل طلباتك.");
+    } finally {
+      setAppointmentsLoading(false);
+    }
+  }, [accessToken]);
+
+  useEffect(() => {
+    void refreshMyAppointments();
+  }, [refreshMyAppointments]);
+
+  const handleCancelAppointment = async (appointment: AppointmentRecord) => {
+    if (appointment.status !== "requested" || appointmentActionId) return;
+    setAppointmentActionId(appointment.id);
+    setAppointmentMessage("");
+    try {
+      await cancelMyAppointment(accessToken, appointment.id);
+      setAppointmentMessage(language === "ar" ? "تم إلغاء الطلب." : language === "fr" ? "Demande annulée." : "Request cancelled.");
+      await refreshMyAppointments();
+    } catch (error) {
+      setAppointmentMessage(error instanceof Error ? error.message : "تعذر إلغاء الطلب.");
+    } finally {
+      setAppointmentActionId(null);
+    }
+  };
+
+  const appointmentStatusLabel = (status: AppointmentRecord["status"]) => {
+    const labels: Record<AppointmentRecord["status"], { ar: string; fr: string; en: string }> = {
+      requested: { ar: "قيد المراجعة", fr: "En attente", en: "Requested" },
+      accepted: { ar: "مقبول", fr: "Accepté", en: "Accepted" },
+      declined: { ar: "تعذر القبول", fr: "Refusé", en: "Declined" },
+      completed: { ar: "مكتمل", fr: "Terminé", en: "Completed" },
+      cancelled: { ar: "ملغى", fr: "Annulé", en: "Cancelled" },
+    };
+    return t(labels[status], language);
+  };
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -586,6 +638,54 @@ export function CentersView({
         </div>
       </div>
 
+      <section className="surface-card rounded-[20px] p-5 md:p-6 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-extrabold text-[#0C2B3C]">
+            {language === "ar" ? "طلباتي السابقة" : language === "fr" ? "Mes demandes" : "My visit requests"}
+          </h2>
+          <button
+            type="button"
+            onClick={() => void refreshMyAppointments()}
+            disabled={appointmentsLoading}
+            className="rounded-lg bg-[#EEF5F5] px-3 py-2 text-xs font-bold text-[#31515d] disabled:opacity-50"
+          >
+            {language === "ar" ? "تحديث" : language === "fr" ? "Actualiser" : "Refresh"}
+          </button>
+        </div>
+        {appointmentMessage && (
+          <p role="status" className="text-xs text-[#4B6472]">{appointmentMessage}</p>
+        )}
+        {appointmentsLoading ? (
+          <p className="text-xs text-[#647E8B] py-3">{language === "ar" ? "جارٍ تحميل الطلبات..." : "Loading requests..."}</p>
+        ) : myAppointments.length === 0 ? (
+          <p className="text-xs text-[#647E8B] py-3">{language === "ar" ? "لا توجد طلبات مسجلة على حسابك." : language === "fr" ? "Aucune demande enregistrée." : "No requests have been recorded for your account."}</p>
+        ) : (
+          <div className="space-y-2.5">
+            {myAppointments.map((appointment) => (
+              <article key={appointment.id} className="rounded-xl border border-[#E0ECEB] bg-[#F8FCFC] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <p className="font-bold text-sm text-[#0C2B3C]">{appointment.centerName}</p>
+                  <p className="text-xs text-[#647E8B] font-mono">{appointment.id}</p>
+                  <span className="inline-flex rounded-full bg-[#E6F4EC] px-2.5 py-1 text-[10px] font-bold text-[#0D6241]">
+                    {appointmentStatusLabel(appointment.status)}
+                  </span>
+                </div>
+                {appointment.status === "requested" && (
+                  <button
+                    type="button"
+                    onClick={() => void handleCancelAppointment(appointment)}
+                    disabled={appointmentActionId !== null}
+                    className="rounded-lg bg-[#F9ECEB] px-3 py-2 text-xs font-bold text-[#9C3434] disabled:opacity-50"
+                  >
+                    {language === "ar" ? "إلغاء الطلب" : language === "fr" ? "Annuler" : "Cancel request"}
+                  </button>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
       {/* Appointment Request Modal */}
       {bookingCenter && (
         <div
@@ -644,6 +744,7 @@ export function CentersView({
                       consentDataProcessing: true,
                     });
                     setBookingSent(true);
+                    await refreshMyAppointments();
                   } catch (error) {
                     setBookingError(error instanceof Error ? error.message : "تعذر إرسال طلب الموعد.");
                   } finally {
