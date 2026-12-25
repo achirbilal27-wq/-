@@ -174,7 +174,20 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
   const newsArticles = adminContent.news;
   const faqs = adminContent.faqs;
 
-  const [completedModules, setCompletedModules] = useState<string[]>([]);
+  const [completedModules, setCompletedModules] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem(userModulesStorageKey);
+      if (saved) {
+        const parsed: unknown = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.every((item) => typeof item === "string")) {
+          return parsed;
+        }
+      }
+    } catch {
+      // Cloud data will replace any missing or invalid local cache.
+    }
+    return [];
+  });
   const [prefs, setPrefs] = useState<UserPreferences>(() => {
     try {
       const saved = localStorage.getItem(userPrefsStorageKey);
@@ -791,7 +804,7 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
             aria-live="polite"
             className="flex items-center justify-between gap-3 px-1 text-[11px] text-[#587079]"
           >
-            <span>
+            <span title={progressCloudError || undefined}>
               {lang === "ar"
                 ? progressCloudStatus === "loading"
                   ? "جارٍ تحميل تقدمك من الحساب..."
