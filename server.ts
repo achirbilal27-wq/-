@@ -153,7 +153,10 @@ async function firestoreCommit(
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
     const code = (payload as { error?: { status?: string } }).error?.status || "FIRESTORE_WRITE_FAILED";
-    throw new ApiError(response.status === 403 ? 403 : 502, "Firestore write failed: " + code);
+    const status = response.status === 403 ? 403
+      : code === "FAILED_PRECONDITION" || code === "ALREADY_EXISTS" ? 409
+      : 502;
+    throw new ApiError(status, status === 409 ? "The record changed in another session. Reload before saving again." : "Firestore write failed: " + code);
   }
 }
 
@@ -467,7 +470,15 @@ export function createApp() {
       const payloadJson = JSON.stringify(content);
       if (payloadJson.length > 950000) throw new ApiError(413, "CMS content is too large.");
       const current = await firestoreGet(authReq.firebaseIdToken!, "cmsState/draft");
-      const revision = parseCmsPayload(current).revision + 1;
+      const currentRevision = parseCmsPayload(current).revision;
+      const expectedRevision = Number(req.body?.expectedRevision ?? 0);
+      if (!Number.isInteger(expectedRevision) || expectedRevision < 0) {
+        throw new ApiError(400, "Draft revision is invalid.");
+      }
+      if (currentRevision !== expectedRevision) {
+        throw new ApiError(409, "The CMS draft changed in another session. Reload it before saving.");
+      }
+      const revision = currentRevision + 1;
       await firestoreCommit(authReq.firebaseIdToken!, [{
         update: {
           name: documentName("cmsState/draft"),
@@ -480,6 +491,9 @@ export function createApp() {
           },
         },
         updateTransforms: [serverTimestamp("updatedAt")],
+        currentDocument: current?.updateTime
+          ? { updateTime: current.updateTime }
+          : { exists: false },
       }]);
       res.json({ saved: true, revision });
     } catch (error) {
