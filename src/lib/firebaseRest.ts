@@ -65,6 +65,7 @@ interface IdentityToolkitResponse {
 
 interface FirestoreDocument {
   name?: string;
+  updateTime?: string;
   fields?: Record<string, Record<string, unknown>>;
 }
 
