@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Download, Eye, EyeOff, FileJson, ImagePlus, Lock, Move, Palette, RotateCcw, Save, Settings2, Type, Upload, X } from "lucide-react";
+import { Download, Eye, FileJson, Move, Palette, RotateCcw, Save, Settings2, Type, Upload, X } from "lucide-react";
 import { Language, NewsArticle, RecoveryProgram, ServiceItem, TreatmentCenter } from "../types";
 
 export interface AdminContent {
@@ -105,7 +105,13 @@ function getEditableTarget(target: EventTarget | null): HTMLElement | null {
 function safeAdminContent(value: unknown): value is AdminContent {
   if (!value || typeof value !== "object") return false;
   const candidate = value as Record<string, unknown>;
-  return COLLECTIONS.every((item) => Array.isArray(candidate[item.key]));
+  return COLLECTIONS.every((item) => {
+    const records = candidate[item.key];
+    if (!Array.isArray(records) || records.length === 0) return false;
+    const ids = records.map((record: { id?: unknown }) => record?.id);
+    return ids.every((id: unknown) => typeof id === "string" && id.trim().length > 0)
+      && new Set(ids).size === ids.length;
+  });
 }
 
 function downloadJson(filename: string, value: unknown) {
@@ -198,6 +204,7 @@ export function AdminDashboard({
     if (mode === "browse" || open) return;
     const root = document.getElementById("root");
     if (!root) return;
+    root.classList.add(mode === "select" ? "recovery-admin-select-mode" : "recovery-admin-drag-mode");
 
     const onClick = (event: MouseEvent) => {
       if (mode !== "select") return;
@@ -211,15 +218,18 @@ export function AdminDashboard({
       const image = element instanceof HTMLImageElement;
       const key = routeKey(route, path);
       selectedElement.current = element;
+      const hasDirectText = Array.from(element.childNodes).some(
+        (node) => node.nodeType === Node.TEXT_NODE && Boolean(node.textContent?.trim())
+      );
       setSelected({
         key,
         path,
         tag: element.tagName.toLowerCase(),
-        kind: image ? "image" : element.children.length === 0 ? "text" : "element",
+        kind: image ? "image" : hasDirectText ? "text" : "element",
         label: (element.innerText || element.tagName.toLowerCase()).trim().slice(0, 90),
       });
       const patch = patches[key] || {};
-      setDraftText(image ? "" : element.innerText || element.textContent || "");
+      setDraftText(image || !hasDirectText ? "" : element.innerText || element.textContent || "");
       setDraftColor(rgbToHex(patch.color || getComputedStyle(element).color));
       setDraftFont(patch.fontFamily || "");
       setDraftX(patch.x || 0);
@@ -281,13 +291,14 @@ export function AdminDashboard({
       root.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("pointermove", onPointerMove, true);
       window.removeEventListener("pointerup", onPointerUp, true);
+      root.classList.remove("recovery-admin-select-mode", "recovery-admin-drag-mode");
     };
   }, [mode, open, route, patches, isArabic]);
 
   const saveSelected = () => {
     if (!selected || !selectedElement.current) return;
     const nextPatch: VisualPatch = {
-      text: selected.kind === "image" ? undefined : draftText,
+      text: selected.kind === "text" ? draftText : undefined,
       src: selected.kind === "image" ? draftImage : undefined,
       color: draftColor,
       fontFamily: draftFont || undefined,
@@ -296,7 +307,7 @@ export function AdminDashboard({
       order: draftOrder,
     };
     const cleaned = Object.fromEntries(Object.entries(nextPatch).filter(([, value]) => value !== undefined));
-    if (selected.kind !== "image") {
+    if (selected.kind === "text") {
       applyText(selectedElement.current, draftText);
     } else if (selectedElement.current instanceof HTMLImageElement && draftImage) {
       selectedElement.current.src = draftImage;
@@ -348,6 +359,7 @@ export function AdminDashboard({
       const parsed = JSON.parse(jsonDraft);
       if (!Array.isArray(parsed)) throw new Error("يجب أن تكون البيانات مصفوفة JSON.");
       const ids = parsed.map((item: { id?: unknown }) => item?.id).filter((id: unknown) => typeof id === "string");
+      if (parsed.length === 0) throw new Error("يجب ألا تكون مجموعة المحتوى فارغة.");
       if (ids.length !== parsed.length || new Set(ids).size !== ids.length) {
         throw new Error("يجب أن يحتوي كل عنصر على معرّف id نصي وفريد.");
       }
@@ -570,7 +582,7 @@ export function AdminDashboard({
             <div className="min-w-0"><p className="text-[10px] text-[#718792]">VISUAL INSPECTOR · {selected.tag}</p><h3 className="font-extrabold text-sm text-[#0c2b3c] truncate">{selected.label || (isArabic ? "عنصر محدد" : "Selected element")}</h3></div>
             <button type="button" onClick={() => { setSelected(null); selectedElement.current = null; }} className="p-1.5 rounded-lg hover:bg-[#eef5f5]"><X className="w-4 h-4" /></button>
           </div>
-          {selected.kind !== "image" && <label className="block space-y-1"><span className="text-xs font-bold text-[#355260]">{isArabic ? "النص" : "Text"}</span><textarea rows={3} value={draftText} onChange={(e) => setDraftText(e.target.value)} className="w-full rounded-xl border border-[#d3e1e2] p-2.5 text-sm" /></label>}
+          {selected.kind === "text" && <label className="block space-y-1"><span className="text-xs font-bold text-[#355260]">{isArabic ? "النص" : "Text"}</span><textarea rows={3} value={draftText} onChange={(e) => setDraftText(e.target.value)} className="w-full rounded-xl border border-[#d3e1e2] p-2.5 text-sm" /></label>}
           {selected.kind === "image" && <div className="space-y-2"><div className="rounded-xl overflow-hidden bg-[#f1f7f7] border border-[#dbe8e9] max-h-36 flex justify-center"><img src={draftImage} alt="Selected image preview" className="max-h-36 object-contain" /></div><input type="file" accept="image/*" onChange={(e) => { const file = e.target.files?.[0]; if (file) compressImage(file); }} className="block w-full text-xs" /><label className="block text-xs font-bold text-[#355260]">{isArabic ? "أو رابط الصورة" : "Or image URL"}<input value={draftImage.startsWith("data:") ? "" : draftImage} onChange={(e) => setDraftImage(e.target.value)} className="mt-1 w-full rounded-lg border border-[#d3e1e2] px-2 py-2 font-mono text-xs" dir="ltr" /></label></div>}
           <div className="grid grid-cols-2 gap-2">
             <label className="space-y-1"><span className="text-xs font-bold text-[#355260] inline-flex items-center gap-1"><Palette className="w-3 h-3" />{isArabic ? "لون النص" : "Text color"}</span><input type="color" value={draftColor} onChange={(e) => setDraftColor(e.target.value)} className="w-full h-9 rounded-lg border border-[#d3e1e2]" /></label>
