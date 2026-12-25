@@ -170,3 +170,15 @@ export async function removeSpecialistRole(idToken: string, uid: string): Promis
     method: "DELETE",
   });
 }
+
+
+export async function askPlatformAssistant(
+  idToken: string,
+  message: string,
+  language: "ar" | "fr" | "en"
+): Promise<{ reply: string }> {
+  return request(idToken, "/api/assistant", {
+    method: "POST",
+    body: JSON.stringify({ message, language }),
+  });
+}
