@@ -38,3 +38,21 @@ jobs:
         run: bun run build
       - name: Build API container
         run: docker build -t recovery-dz-api:test .
+      - name: Smoke test API container
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --detach --name recovery-dz-api-smoke --publish 8080:8080 \
+            --env PORT=8080 recovery-dz-api:test
+          trap 'docker rm --force recovery-dz-api-smoke >/dev/null 2>&1 || true' EXIT
+          for attempt in $(seq 1 15); do
+            response="$(curl --fail --silent http://127.0.0.1:8080/api/health || true)"
+            if [ -n "$response" ]; then
+              echo "$response"
+              echo "$response" | grep -q '"status":"ok"'
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs recovery-dz-api-smoke
+          exit 1
