@@ -67,6 +67,8 @@ import {
 } from "./components/SecondaryViews";
 import { EditableSvgStudio } from "./components/EditableSvgStudio";
 import { AdminDashboard, isValidAdminContent } from "./components/AdminDashboard";
+import { AdminAppointmentsPanel } from "./components/AdminAppointmentsPanel";
+import { SpecialistInbox } from "./components/SpecialistInbox";
 import type { AdminContent } from "./components/AdminDashboard";
 import { AuthGate } from "./components/AuthGate";
 import {
@@ -82,6 +84,7 @@ import {
   loadPublishedCms,
   publishCmsDraft,
   saveCmsDraft,
+  loadCurrentRole,
 } from "./lib/apiClient";
 
 const STORAGE_KEY_MODULES = "recovery_dz_completed_modules_v1";
@@ -152,6 +155,8 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
   const [adminContent, setAdminContent] = useState<AdminContent>(loadAdminContent);
+  const [adminWorkflowOpen, setAdminWorkflowOpen] = useState(false);
+  const [accountRole, setAccountRole] = useState<"recovering" | "family" | "specialist" | "admin">(isAdmin ? "admin" : "recovering");
   const [cmsLoadReady, setCmsLoadReady] = useState(false);
   const [cmsDirty, setCmsDirty] = useState(false);
   const [cmsStatus, setCmsStatus] = useState<"loading" | "saving" | "saved" | "published" | "error">("loading");
@@ -270,6 +275,22 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
       // Preferences remain available in memory for this session.
     }
   }, [prefs, userPrefsStorageKey]);
+
+  useEffect(() => {
+    let active = true;
+    if (isAdmin) {
+      setAccountRole("admin");
+      return () => { active = false; };
+    }
+    loadCurrentRole(session.idToken)
+      .then((result) => {
+        if (active) setAccountRole(result.role);
+      })
+      .catch(() => {
+        if (active) setAccountRole("recovering");
+      });
+    return () => { active = false; };
+  }, [session.idToken, isAdmin]);
 
   useEffect(() => {
     let active = true;
@@ -556,6 +577,13 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
       icon: <Headphones className="w-[18px] h-[18px]" />,
     },
   ];
+  if (accountRole === "specialist") {
+    navItems.push({
+      key: "specialist",
+      label: lang === "ar" ? "لوحة المختص" : lang === "fr" ? "Espace spécialiste" : "Specialist workspace",
+      icon: <ShieldCheck className="w-[18px] h-[18px]" />,
+    });
+  }
 
   const activeSlide = UI_COPY.heroSlides[heroIndex];
   const activeNews = newsArticles[newsIndex] || newsArticles[0] || NEWS_ARTICLES[0];
@@ -1244,6 +1272,10 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
 
           {route === "support" && <SupportView language={lang} />}
 
+          {route === "specialist" && accountRole === "specialist" && (
+            <SpecialistInbox accessToken={session.idToken} language={lang} />
+          )}
+
           {route === "services" && <ServicesView language={lang} services={services} />}
 
           {route === "svg-studio" && <EditableSvgStudio language={lang} />}
@@ -1417,6 +1449,7 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
         cmsStatus={cmsStatus}
         cmsStatusMessage={cmsStatusMessage}
         onPublish={handlePublishCms}
+        onManageAppointments={() => setAdminWorkflowOpen(true)}
         onContentChange={(next) => {
           setAdminContent(next);
           setCmsDirty(true);
@@ -1426,6 +1459,14 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
           setNewsIndex((current) => Math.min(current, Math.max(0, next.news.length - 1)));
         }}
       />
+
+      {isAdmin && adminWorkflowOpen && (
+        <AdminAppointmentsPanel
+          accessToken={session.idToken}
+          language={lang}
+          onClose={() => setAdminWorkflowOpen(false)}
+        />
+      )}
 
       {/* Logout Confirmation Modal */}
       {logoutModalOpen && (
