@@ -96,7 +96,7 @@ The container can also be run locally with `docker build -t recovery-dz-api .` f
 
 1. Enable Firebase Email/Password Authentication.
 2. Authorize the GitHub Pages origin in Firebase Authentication.
-3. Deploy the merged `firestore.rules` to the exact database in `FIREBASE_DATABASE_ID`. The deploy config intentionally does not manage composite indexes, so existing App-of-rokaya indexes are not replaced. Recovery request queries use equality filters and sort results in the API.
+3. Deploy the merged `firestore.rules` to the exact database in `FIREBASE_DATABASE_ID` using `firebase deploy --only firestore:rules --project gen-lang-client-0599184832`. The deploy config intentionally does not manage composite indexes, so existing App-of-rokaya indexes are not replaced. Recovery request queries use equality filters and sort results in the API.
 4. Deploy the API container and configure server-side environment variables.
 5. Set `VITE_API_BASE_URL` in the Pages build environment.
 6. Verify `/api/health`, sign in with a verified account, and test the admin, user, and specialist permissions.
