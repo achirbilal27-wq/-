@@ -374,7 +374,7 @@ export function CentersView({
         c.wilayaCode.includes(q)
       );
     });
-  }, [query, typeFilter]);
+  }, [query, typeFilter, centers]);
 
   const handleCopyPhone = (center: TreatmentCenter) => {
     navigator.clipboard?.writeText(center.phone).catch(() => {});
