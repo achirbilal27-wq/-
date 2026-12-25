@@ -672,7 +672,13 @@ export function createApp() {
     try {
       const authReq = req as RequestWithAuth;
       const role = await getRole(authReq.firebaseIdToken!, authReq.firebaseUser!.uid, authReq.firebaseUser!.email);
-      if (role !== "recovering" && role !== "family") {
+      const profile = await firestoreGet(
+        authReq.firebaseIdToken!,
+        "users/" + encodeURIComponent(authReq.firebaseUser!.uid)
+      );
+      const profileRole = decodeFields(profile?.fields).role;
+      if ((role !== "recovering" && role !== "family") ||
+          (profileRole !== "recovering" && profileRole !== "family")) {
         throw new ApiError(403, "Only an account holder or family account can submit a visit request.");
       }
       const input = validateAppointmentInput(req.body);
