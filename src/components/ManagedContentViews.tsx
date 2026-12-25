@@ -82,3 +82,44 @@ export function ManagedGalleryView({ items, language }: { items: GalleryItem[]; 
     </div>
   );
 }
+
+
+export function ManagedSurveysView({ surveys, language }: { surveys: import("../types").PlatformSurvey[]; language: Language }) {
+  const activeSurveys = surveys.filter((survey) => survey.active);
+  if (!activeSurveys.length) return <EmptyState language={language} title={language === "ar" ? "لا توجد استبيانات منشورة حالياً." : language === "fr" ? "Aucune enquête publiée pour le moment." : "No surveys have been published yet."} />;
+  const questionTypeLabel = (type: import("../types").SurveyQuestionType) => ({
+    short_text: language === "ar" ? "إجابة قصيرة" : language === "fr" ? "Réponse courte" : "Short answer",
+    long_text: language === "ar" ? "إجابة مطولة" : language === "fr" ? "Réponse longue" : "Long answer",
+    single_choice: language === "ar" ? "اختيار واحد" : language === "fr" ? "Choix unique" : "Single choice",
+    multiple_choice: language === "ar" ? "اختيارات متعددة" : language === "fr" ? "Choix multiples" : "Multiple choice",
+    rating: language === "ar" ? "تقييم من 1 إلى 5" : language === "fr" ? "Évaluation de 1 à 5" : "Rating from 1 to 5",
+  });
+  return (
+    <section className="space-y-5 animate-gentle-in">
+      <div>
+        <h1 className="text-2xl font-extrabold text-[#0c2b3c]">{language === "ar" ? "استبيانات المنصة" : language === "fr" ? "Enquêtes de la plateforme" : "Platform surveys"}</h1>
+        <p className="mt-2 text-sm text-[#607782]">{language === "ar" ? "الاستبيانات المنشورة من مسؤول المنصة." : language === "fr" ? "Enquêtes publiées par l’administrateur de la plateforme." : "Surveys published by the platform administrator."}</p>
+      </div>
+      {activeSurveys.map((survey) => (
+        <article key={survey.id} className="surface-card rounded-[20px] border border-[#dce8e7] p-5 sm:p-6 space-y-4">
+          <div>
+            <h2 className="text-xl font-extrabold text-[#0c2b3c]">{localized(survey.title, language)}</h2>
+            <p className="mt-2 text-sm leading-relaxed text-[#607782]">{localized(survey.description, language)}</p>
+          </div>
+          <ol className="space-y-3">
+            {survey.questions.map((question, index) => (
+              <li key={question.id} className="rounded-xl bg-[#f5faf9] border border-[#e1ecea] p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <p className="font-bold text-[#0c2b3c]">{index + 1}. {localized(question.title, language)}</p>
+                  <span className="shrink-0 text-[10px] font-semibold text-[#78909a]">{question.required ? (language === "ar" ? "إلزامي" : language === "fr" ? "Obligatoire" : "Required") : (language === "ar" ? "اختياري" : language === "fr" ? "Facultatif" : "Optional")}</span>
+                </div>
+                <p className="mt-2 text-xs text-[#607782]">{questionTypeLabel(question.type)}</p>
+                {question.options?.length ? <ul className="mt-2 space-y-1.5">{question.options.map((option, optionIndex) => <li key={optionIndex} className="text-sm text-[#355260]">• {localized(option, language)}</li>)}</ul> : null}
+              </li>
+            ))}
+          </ol>
+        </article>
+      ))}
+    </section>
+  );
+}
