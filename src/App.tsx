@@ -52,7 +52,6 @@ import {
   ManagedPage,
   PlatformEvent,
   GalleryItem,
-  PlatformSurvey,
 } from "./types";
 import {
   AlgeriaFlagIcon,
@@ -461,7 +460,7 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
     const editVersion = cmsEditVersionRef.current;
     const expectedRevision = cmsRevisionRef.current;
     const timer = window.setTimeout(() => {
-      saveRecoveryCmsDraft(session, { schemaVersion: 3, content: adminContent, visualPatches, siteConfig, interfaceCopy, mediaAssets }, adminContent.centers.map((center) => center.id), expectedRevision)
+      saveRecoveryCmsDraft(session, { schemaVersion: 4, content: adminContent, visualPatches, siteConfig, interfaceCopy, mediaAssets }, adminContent.centers.map((center) => center.id), expectedRevision)
         .then((result) => {
           if (!active) return;
           cmsRevisionRef.current = result.revision;
