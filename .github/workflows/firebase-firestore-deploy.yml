@@ -1,0 +1,49 @@
+name: Deploy Recovery DZ Firestore Rules
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - firestore.rules
+      - firebase.json
+      - .github/workflows/firebase-firestore-deploy.yml
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: recoverydz-firestore-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy-firestore-rules:
+    runs-on: ubuntu-latest
+    environment: firebase-production
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Authenticate to Google Cloud using Workload Identity Federation
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+          create_credentials_file: true
+          export_environment_variables: true
+
+      - name: Install Firebase CLI
+        run: npm install --global firebase-tools
+
+      - name: Validate Firebase configuration
+        run: node -e "JSON.parse(require('node:fs').readFileSync('firebase.json', 'utf8'))"
+
+      - name: Deploy Firestore security rules
+        run: firebase deploy --only firestore:rules --project gen-lang-client-0599184832 --non-interactive
