@@ -18,6 +18,7 @@ type VisualPatch = {
   x?: number;
   y?: number;
   order?: number;
+  original?: { text?: string; src?: string; color?: string; fontFamily?: string; translate?: string; order?: string };
 };
 type PatchMap = Record<string, VisualPatch>;
 type Selection = { key: string; path: number[]; tag: string; kind: "text" | "image" | "element"; label: string };
@@ -82,8 +83,24 @@ function applyText(el: HTMLElement, value: string) {
   }
 }
 
-function routeKey(route: string, path: number[]) {
-  return route + ":" + path.join(".");
+function routeKey(route: string, language: Language, path: number[]) {
+  return route + "|" + language + ":" + path.join(".");
+}
+
+function getDirectText(el: HTMLElement): string {
+  return Array.from(el.childNodes)
+    .filter((node) => node.nodeType === Node.TEXT_NODE)
+    .map((node) => node.textContent || "")
+    .join("");
+}
+
+function restoreElement(el: HTMLElement, original: NonNullable<VisualPatch["original"]>) {
+  if (original.text !== undefined) applyText(el, original.text);
+  if (el instanceof HTMLImageElement && original.src !== undefined) el.src = original.src;
+  el.style.color = original.color || "";
+  el.style.fontFamily = original.fontFamily || "";
+  el.style.translate = original.translate || "";
+  el.style.order = original.order || "";
 }
 
 function rgbToHex(value: string): string {
@@ -129,6 +146,7 @@ function downloadJson(filename: string, value: unknown) {
 export function AdminDashboard({
   open,
   onClose,
+  onOpen,
   language,
   route,
   content,
@@ -137,6 +155,7 @@ export function AdminDashboard({
 }: {
   open: boolean;
   onClose: () => void;
+  onOpen: () => void;
   language: Language;
   route: string;
   content: AdminContent;
@@ -180,10 +199,9 @@ export function AdminDashboard({
     const root = document.getElementById("root");
     if (!root) return;
     Object.entries(patches).forEach(([key, patch]) => {
-      const splitAt = key.indexOf(":");
-      const patchRoute = key.slice(0, splitAt);
-      if (patchRoute !== route) return;
-      const path = key.slice(splitAt + 1).split(".").filter(Boolean).map(Number);
+      const prefix = route + "|" + language + ":";
+      if (!key.startsWith(prefix)) return;
+      const path = key.slice(prefix.length).split(".").filter(Boolean).map(Number);
       const element = resolveElementPath(root, path);
       if (!element || element.closest(".recovery-admin-layer")) return;
       if (patch.text !== undefined && !(element instanceof HTMLImageElement)) applyText(element, patch.text);
@@ -216,7 +234,7 @@ export function AdminDashboard({
       event.stopPropagation();
       event.stopImmediatePropagation();
       const image = element instanceof HTMLImageElement;
-      const key = routeKey(route, path);
+      const key = routeKey(route, language, path);
       selectedElement.current = element;
       const hasDirectText = Array.from(element.childNodes).some(
         (node) => node.nodeType === Node.TEXT_NODE && Boolean(node.textContent?.trim())
@@ -297,7 +315,18 @@ export function AdminDashboard({
 
   const saveSelected = () => {
     if (!selected || !selectedElement.current) return;
+    const element = selectedElement.current;
+    const previousPatch = patches[selected.key];
+    const original = previousPatch?.original || {
+      text: selected.kind === "text" ? getDirectText(element) : undefined,
+      src: selected.kind === "image" && element instanceof HTMLImageElement ? element.getAttribute("src") || element.src : undefined,
+      color: element.style.color,
+      fontFamily: element.style.fontFamily,
+      translate: element.style.translate,
+      order: element.style.order,
+    };
     const nextPatch: VisualPatch = {
+      original,
       text: selected.kind === "text" ? draftText : undefined,
       src: selected.kind === "image" ? draftImage : undefined,
       color: draftColor,
@@ -322,11 +351,19 @@ export function AdminDashboard({
 
   const resetSelected = () => {
     if (!selected) return;
-    setPatches((prev) => {
-      const next = { ...prev };
-      delete next[selected.key];
-      return next;
-    });
+    const next = { ...patches };
+    delete next[selected.key];
+    const original = patches[selected.key]?.original;
+    if (original && selectedElement.current) {
+      restoreElement(selectedElement.current, original);
+      localStorage.setItem(PATCH_STORAGE_KEY, JSON.stringify(next));
+    } else {
+      localStorage.setItem(PATCH_STORAGE_KEY, JSON.stringify(next));
+      setPatches(next);
+      window.location.reload();
+      return;
+    }
+    setPatches(next);
     selectedElement.current = null;
     setSelected(null);
     setMessage(isArabic ? "أعيد العنصر إلى تنسيقه الأصلي." : "Element restored to its original appearance.");
@@ -409,9 +446,22 @@ export function AdminDashboard({
 
   const restoreVisual = () => {
     if (!window.confirm(isArabic ? "إزالة جميع تنسيقات ومواقع العناصر التي حفظتها لوحة الإدارة؟" : "Remove all visual edits saved by the admin panel?")) return;
+    const root = document.getElementById("root");
+    let needsReload = false;
+    Object.entries(patches).forEach(([key, patch]) => {
+      const prefix = route + "|" + language + ":";
+      if (!key.startsWith(prefix)) return;
+      const path = key.slice(prefix.length).split(".").filter(Boolean).map(Number);
+      const element = root ? resolveElementPath(root, path) : null;
+      if (!element) return;
+      if (patch.original) restoreElement(element, patch.original);
+      else needsReload = true;
+    });
+    localStorage.setItem(PATCH_STORAGE_KEY, "{}");
     setPatches({});
     setSelected(null);
     selectedElement.current = null;
+    if (needsReload) window.location.reload();
     setMessage(isArabic ? "تمت إزالة تعديلات المظهر فقط." : "Visual overrides removed.");
   };
 
@@ -571,7 +621,7 @@ export function AdminDashboard({
             <span className="px-2 text-[11px] font-bold">{mode === "select" ? (isArabic ? "انقر عنصراً لتعديله" : "Select an element") : (isArabic ? "اسحب العنصر لتحريكه" : "Drag an element")}</span>
             <button type="button" onClick={() => setMode(mode === "select" ? "drag" : "select")} className="rounded-lg bg-white/10 px-3 py-2 text-[11px] font-bold">{mode === "select" ? (isArabic ? "تحريك" : "Move") : (isArabic ? "تعديل" : "Edit")}</button>
             <button type="button" onClick={() => { setMode("browse"); setSelected(null); selectedElement.current = null; }} className="rounded-lg bg-white/10 px-3 py-2 text-[11px] font-bold">{isArabic ? "تصفح عادي" : "Browse"}</button>
-            <button type="button" onClick={() => { setMode("browse"); setSelected(null); onClose(); }} className="rounded-lg bg-[#0d6241] px-3 py-2 text-[11px] font-bold">{isArabic ? "لوحة القوائم" : "Dashboard"}</button>
+            <button type="button" onClick={() => { setMode("browse"); setSelected(null); onOpen(); }} className="rounded-lg bg-[#0d6241] px-3 py-2 text-[11px] font-bold">{isArabic ? "لوحة القوائم" : "Dashboard"}</button>
           </div>
         </div>
       )}
