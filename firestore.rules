@@ -110,7 +110,9 @@ service cloud.firestore {
       allow create: if isValidId(userId)
         && isOwner(userId)
         && isValidUserAccount(incoming(), userId)
-        && incoming().role in ['recovering', 'family', 'specialist']
+        // New browser-created accounts may never self-assign a family or specialist role.
+        && incoming().role == 'recovering'
+        && incoming().consentDataProcessing == true
         && (!('accountStatus' in incoming()) || incoming().accountStatus == 'active')
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
