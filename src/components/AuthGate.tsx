@@ -1,12 +1,13 @@
-import React, { FormEvent, useState } from "react";
+import { useState } from "react";
+import type { FormEvent } from "react";
 import { AlertCircle, CheckCircle2, KeyRound, Leaf, LoaderCircle, Mail, UserRound } from "lucide-react";
 import {
   FirebaseServiceError,
   registerWithEmail,
   sendPasswordReset,
   signInWithEmail,
-  AuthSession,
-} from "../lib/firebaseRest";
+ } from "../lib/firebaseRest";
+import type { AuthSession } from "../lib/firebaseRest";
 
 type AuthMode = "signin" | "signup";
 
@@ -41,7 +42,7 @@ function authErrorMessage(error: unknown): string {
 export function AuthGate({
   onAuthenticated,
 }: {
-  onAuthenticated: (session: AuthSession) => void;
+  onAuthenticated: (session: AuthSession) => void | Promise<void>;
 }) {
   const [mode, setMode] = useState<AuthMode>("signin");
   const [displayName, setDisplayName] = useState("");
@@ -81,7 +82,7 @@ export function AuthGate({
         setNotice("تم إنشاء الحساب. افتح رسالة التأكيد المرسلة إلى بريدك الإلكتروني، ثم سجّل الدخول.");
       } else {
         const session = await signInWithEmail(email, password, consent);
-        onAuthenticated(session);
+        await onAuthenticated(session);
       }
     } catch (caught) {
       setError(authErrorMessage(caught));
