@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Download, Eye, FileJson, Move, Palette, RotateCcw, Save, Settings2, Type, Upload, X } from "lucide-react";
-import { FAQItem, GalleryItem, Language, ManagedPage, NewsArticle, PlatformEvent, RecoveryProgram, ServiceItem, TreatmentCenter } from "../types";
+import { FAQItem, GalleryItem, Language, ManagedPage, NewsArticle, PlatformEvent, PlatformSurvey, RecoveryProgram, ServiceItem, TreatmentCenter } from "../types";
 import { AdminControlStudio } from "./AdminControlStudio";
 import { DEFAULT_ADMIN_SITE_CONFIG } from "./AdminControlStudio";
 import type { AdminInterfaceCopy, AdminMediaAsset, AdminSiteConfig } from "./AdminControlStudio";
@@ -18,6 +18,7 @@ export interface AdminContent {
   pages: ManagedPage[];
   events: PlatformEvent[];
   gallery: GalleryItem[];
+  surveys: PlatformSurvey[];
 }
 
 type CollectionKey = keyof AdminContent;
@@ -43,6 +44,7 @@ const COLLECTIONS: { key: CollectionKey; label: string; labelEn: string }[] = [
   { key: "pages", label: "الصفحات التعريفية", labelEn: "Information pages" },
   { key: "events", label: "الفعاليات", labelEn: "Events" },
   { key: "gallery", label: "المعرض", labelEn: "Gallery" },
+  { key: "surveys", label: "الاستبيانات", labelEn: "Surveys" },
 ];
 const FONTS = [
   { value: "", label: "الخط الأصلي" },
@@ -145,7 +147,7 @@ function isLocalizedText(value: unknown): boolean {
 }
 
 export function isValidAdminCollection(key: CollectionKey, value: unknown): boolean {
-  if (!Array.isArray(value) || (value.length === 0 && key !== "events" && key !== "gallery")) return false;
+  if (!Array.isArray(value) || (value.length === 0 && key !== "events" && key !== "gallery" && key !== "surveys")) return false;
   const ids = value.map((item) => isRecord(item) ? item.id : null);
   if (!ids.every((id) => typeof id === "string" && id.trim().length > 0) || new Set(ids).size !== ids.length) return false;
   if (key === "programs") return value.every((item) => isRecord(item)
@@ -181,6 +183,17 @@ export function isValidAdminCollection(key: CollectionKey, value: unknown): bool
   if (key === "gallery") return value.every((item) => isRecord(item)
     && isLocalizedText(item.title) && isLocalizedText(item.caption) && isLocalizedText(item.category)
     && isSafeImageSource(item.image));
+  if (key === "surveys") return value.every((item) => isRecord(item)
+    && isLocalizedText(item.title) && isLocalizedText(item.description)
+    && typeof item.active === "boolean"
+    && Array.isArray(item.questions) && item.questions.length > 0
+    && item.questions.every((question) => isRecord(question)
+      && typeof question.id === "string" && question.id.trim().length > 0
+      && isLocalizedText(question.title) && typeof question.required === "boolean"
+      && ["short_text", "long_text", "single_choice", "multiple_choice", "rating"].includes(String(question.type))
+      && (["single_choice", "multiple_choice"].includes(String(question.type))
+        ? Array.isArray(question.options) && question.options.length >= 2 && question.options.every(isLocalizedText)
+        : question.options === undefined || Array.isArray(question.options))));
   return false;
 }
 
@@ -188,7 +201,7 @@ export function isValidAdminContent(value: unknown): value is AdminContent {
   if (!isRecord(value)) return false;
   const required = ["programs", "centers", "services", "news", "faqs"] as const;
   if (!required.every((key) => isValidAdminCollection(key, value[key]))) return false;
-  return (["pages", "events", "gallery"] as const).every((key) =>
+  return (["pages", "events", "gallery", "surveys"] as const).every((key) =>
     value[key] === undefined || isValidAdminCollection(key, value[key])
   );
 }
@@ -552,7 +565,7 @@ useEffect(() => {
   const exportBackup = () => {
     downloadJson("recovery-dz-admin-backup.json", {
       format: "recovery-dz-admin-backup",
-      version: 3,
+      version: 4,
       exportedAt: new Date().toISOString(),
       content,
       visualPatches: patches,
@@ -565,7 +578,7 @@ useEffect(() => {
   const importBackup = async (file: File) => {
     try {
       const parsed = JSON.parse(await file.text());
-      if (parsed?.format !== "recovery-dz-admin-backup" || ![1, 2, 3].includes(parsed?.version)) {
+      if (parsed?.format !== "recovery-dz-admin-backup" || ![1, 2, 3, 4].includes(parsed?.version)) {
         throw new Error("ملف النسخة الاحتياطية غير متوافق.");
       }
       if (!isValidAdminContent(parsed.content)) throw new Error("بيانات المحتوى غير مكتملة أو غير متوافقة مع Recovery DZ.");
@@ -581,6 +594,7 @@ useEffect(() => {
           + "، الصفحات: " + (parsed.content.pages?.length || 0)
           + "، الفعاليات: " + (parsed.content.events?.length || 0)
           + "، عناصر المعرض: " + (parsed.content.gallery?.length || 0)
+          + "، الاستبيانات: " + (parsed.content.surveys?.length || 0)
           + ". هل تريد متابعة الاستيراد؟"
         : "The backup will replace current platform content. Programs: " + parsed.content.programs.length
           + ", centers: " + parsed.content.centers.length
@@ -589,7 +603,8 @@ useEffect(() => {
           + ", FAQs: " + parsed.content.faqs.length
           + ", pages: " + (parsed.content.pages?.length || 0)
           + ", events: " + (parsed.content.events?.length || 0)
-          + ", gallery items: " + (parsed.content.gallery?.length || 0) + ". Continue?";
+          + ", gallery items: " + (parsed.content.gallery?.length || 0)
+          + ", surveys: " + (parsed.content.surveys?.length || 0) + ". Continue?";
       if (!window.confirm(summary)) return;
       if (parsed.version >= 2) {
         const studio = await import("./AdminControlStudio");
@@ -742,7 +757,7 @@ useEffect(() => {
                       <p>• {isArabic ? "تعديل أي نص أو صورة بالنقر عليها مباشرة." : "Click text and images to edit them in place."}</p>
                       <p>• {isArabic ? "تحريك العناصر بالسحب واللمس وحفظ المواقع." : "Drag elements with mouse or touch and save positions."}</p>
                       <p>• {isArabic ? "تعديل لون النص والخط والترتيب." : "Change text color, font, and order."}</p>
-                      <p>• {isArabic ? "إدارة البرامج والمراكز والخدمات والأخبار والصفحات والفعاليات والمعرض." : "Manage programs, centers, services, news, pages, events, and gallery items."}</p>
+                      <p>• {isArabic ? "إدارة البرامج والمراكز والخدمات والأخبار والصفحات والفعاليات والمعرض والاستبيانات." : "Manage programs, centers, services, news, pages, events, gallery items, and surveys."}</p>
                       <p>• {isArabic ? "رفع الصور وضغطها قبل حفظها." : "Upload and compress images before saving."}</p>
                       <p>• {isArabic ? "تصدير واستيراد نسخة إدارة منفصلة." : "Export and import a separate admin backup."}</p>
                     </div>
@@ -798,7 +813,7 @@ useEffect(() => {
                     </div>
                   </div>
                   <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900">
-                    {isArabic ? "تنبيه: هذا المحرر لا يغيّر بيانات التقدم الشخصي أو تفضيلات المستخدم أو سجل المفكرة؛ يشمل مجموعات محتوى المنصة الحالية والصفحات والفعاليات والمعرض." : "This editor does not modify personal progress, user preferences, or mood journal data. It manages the platform collections, information pages, events, and gallery items."}
+                    {isArabic ? "تنبيه: هذا المحرر لا يغيّر بيانات التقدم الشخصي أو تفضيلات المستخدم أو سجل المفكرة؛ يشمل مجموعات محتوى المنصة الحالية والصفحات والفعاليات والمعرض والاستبيانات." : "This editor does not modify personal progress, user preferences, or mood journal data. It manages platform collections, information pages, events, gallery items, and surveys."}
                   </div>
                 </div>
               )}
@@ -851,7 +866,7 @@ useEffect(() => {
                   <div className="rounded-2xl bg-white border border-[#dbe8e9] p-5 space-y-3">
                     <Download className="w-8 h-8 text-[#0d6241]" />
                     <h3 className="font-extrabold text-[#0c2b3c]">{isArabic ? "تصدير نسخة الإدارة" : "Export admin backup"}</h3>
-                    <p className="text-sm text-[#607782]">{isArabic ? "تتضمن المحتوى والإعدادات ونصوص اللغات ومكتبة الوسائط والتعديلات البصرية." : "Includes all content collections, information pages, events, gallery items, site settings, interface translations, media assets, and visual edits."}</p>
+                    <p className="text-sm text-[#607782]">{isArabic ? "تتضمن المحتوى والإعدادات ونصوص اللغات ومكتبة الوسائط والتعديلات البصرية." : "Includes all content collections, information pages, events, gallery items, surveys, site settings, interface translations, media assets, and visual edits."}</p>
                     <button type="button" onClick={exportBackup} className="w-full rounded-xl bg-[#0d6241] text-white py-3 font-bold">{isArabic ? "تحميل ملف JSON" : "Download JSON backup"}</button>
                   </div>
                   <div className="rounded-2xl bg-white border border-[#dbe8e9] p-5 space-y-3">
