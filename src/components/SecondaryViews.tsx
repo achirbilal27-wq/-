@@ -70,14 +70,20 @@ export function ProgramsView({
   const [savedNotice, setSavedNotice] = useState(false);
 
   const activeProgram =
-    programs.find((p) => p.id === activeProgramId) || INITIAL_PROGRAMS[0];
+    programs.find((p) => p.id === activeProgramId) || programs[0];
 
   const totalModules = programs.reduce((sum, p) => sum + p.modules.length, 0);
-  const overallPercent = Math.round((completedModules.length / totalModules) * 100);
+  const validModuleIds = new Set(programs.flatMap((program) => program.modules.map((module) => module.id)));
+  const completedModuleCount = completedModules.filter((id) => validModuleIds.has(id)).length;
+  const overallPercent = totalModules > 0
+    ? Math.min(100, Math.round((completedModuleCount / totalModules) * 100))
+    : 0;
   const programDone = activeProgram.modules.filter((m) =>
     completedModules.includes(m.id)
   ).length;
-  const programPercent = Math.round((programDone / activeProgram.modules.length) * 100);
+  const programPercent = activeProgram.modules.length > 0
+    ? Math.min(100, Math.round((programDone / activeProgram.modules.length) * 100))
+    : 0;
 
   const moodLabels: Record<MoodEntry["mood"], { ar: string; fr: string; en: string }> = {
     calm: { ar: "هادئ", fr: "Calme", en: "Calm" },
@@ -111,10 +117,10 @@ export function ProgramsView({
             </h1>
             <p className="text-sm text-[#4B6472] mt-1 tabular-nums">
               {language === "ar"
-                ? `تم إتمام ${completedModules.length} من أصل ${totalModules} محاور تدريبية`
+                ? `تم إتمام ${completedModuleCount} من أصل ${totalModules} محاور تدريبية`
                 : language === "fr"
-                ? `${completedModules.length} modules complétés sur ${totalModules}`
-                : `${completedModules.length} of ${totalModules} modules completed`}
+                ? `${completedModuleCount} modules complétés sur ${totalModules}`
+                : `${completedModuleCount} of ${totalModules} modules completed`}
             </p>
           </div>
         </div>
