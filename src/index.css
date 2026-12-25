@@ -189,3 +189,13 @@
     transition: none !important;
   }
 }
+
+#root.recovery-admin-select-mode :is(h1,h2,h3,h4,h5,p,span,a,button,img,section,article,footer,aside):hover {
+  outline: 2px dashed rgba(23, 144, 75, 0.75);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 3px rgba(23, 144, 75, 0.08);
+}
+#root.recovery-admin-drag-mode :is(h1,h2,h3,h4,h5,p,span,a,button,img,section,article,footer,aside):hover {
+  outline: 1.5px dashed rgba(23, 144, 75, 0.65);
+  outline-offset: 2px;
+}
