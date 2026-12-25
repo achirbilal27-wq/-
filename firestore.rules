@@ -1,0 +1,172 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Deny access to every collection unless a rule below explicitly allows it.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser()
+        && (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+          || (
+            exists(/databases/$(database)/documents/cmsRoles/$(request.auth.uid))
+            && get(/databases/$(database)/documents/cmsRoles/$(request.auth.uid)).data.role == 'admin'
+          )
+        );
+    }
+
+    function isValidUserAccount(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'pseudonym', 'role', 'preferredLanguage', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'pseudonym', 'role', 'wilayaCode', 'ageGroup', 'isMinor',
+          'preferredLanguage', 'disguiseMode', 'showDayCounter', 'showBadges',
+          'consentDataProcessing', 'consentFamilyShare', 'consentSpecialistShare',
+          'accountStatus', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid.size() <= 128
+        && data.pseudonym is string
+        && data.pseudonym.size() >= 1
+        && data.pseudonym.size() <= 80
+        && data.role is string
+        && data.role in ['recovering', 'family', 'specialist']
+        && data.preferredLanguage is string
+        && data.preferredLanguage in ['ar', 'fr', 'en']
+        && (!('wilayaCode' in data) || (
+          data.wilayaCode is string && data.wilayaCode.size() <= 4
+        ))
+        && (!('ageGroup' in data) || (
+          data.ageGroup is string && data.ageGroup in ['under_18', '18_25', '26_35', '36_plus']
+        ))
+        && (!('isMinor' in data) || data.isMinor is bool)
+        && (!('disguiseMode' in data) || data.disguiseMode is bool)
+        && (!('showDayCounter' in data) || data.showDayCounter is bool)
+        && (!('showBadges' in data) || data.showBadges is bool)
+        && (!('consentDataProcessing' in data) || data.consentDataProcessing is bool)
+        && (!('consentFamilyShare' in data) || data.consentFamilyShare is bool)
+        && (!('consentSpecialistShare' in data) || data.consentSpecialistShare is bool)
+        && (!('accountStatus' in data) || (
+          data.accountStatus is string && data.accountStatus == 'active'
+        ));
+    }
+
+    function isValidModuleProgress(data, userId, moduleId) {
+      return data.keys().hasAll([
+          'uid', 'programKey', 'moduleKey', 'status', 'completedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'programKey', 'moduleKey', 'status', 'completedAt'
+        ])
+        && data.uid is string
+        && data.uid == userId
+        && data.programKey is string
+        && data.programKey in ['recovery', 'psych_support', 'life_project', 'family']
+        && data.moduleKey is string
+        && data.moduleKey == moduleId
+        && data.moduleKey.size() >= 1
+        && data.moduleKey.size() <= 80
+        && data.status is string
+        && data.status in ['in_progress', 'completed']
+        && data.completedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().role in ['recovering', 'family', 'specialist']
+        && (!('accountStatus' in incoming()) || incoming().accountStatus == 'active')
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().role == existing().role
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'pseudonym', 'wilayaCode', 'ageGroup', 'isMinor',
+          'preferredLanguage', 'disguiseMode', 'showDayCounter', 'showBadges',
+          'consentDataProcessing', 'consentFamilyShare', 'consentSpecialistShare',
+          'updatedAt'
+        ]);
+
+      // Account deletion is handled through a trusted administrative process.
+      allow delete: if false;
+
+      match /moduleProgress/{moduleId} {
+        allow get: if isValidId(userId) && isValidId(moduleId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+
+        allow create: if isValidId(userId)
+          && isValidId(moduleId)
+          && isOwner(userId)
+          && isValidModuleProgress(incoming(), userId, moduleId)
+          && incoming().completedAt == request.time;
+
+        allow update: if isValidId(userId)
+          && isValidId(moduleId)
+          && isOwner(userId)
+          && isValidModuleProgress(incoming(), userId, moduleId)
+          && incoming().uid == existing().uid
+          && incoming().programKey == existing().programKey
+          && incoming().moduleKey == existing().moduleKey
+          && incoming().completedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'completedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(moduleId) && isOwner(userId);
+      }
+    }
+
+    // These records may be bootstrapped only from Firebase Console or a trusted
+    // server. A browser session can inspect only its own role record.
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    match /cmsRoles/{targetUid} {
+      allow get: if isValidId(targetUid) && (isOwner(targetUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+  }
+}
