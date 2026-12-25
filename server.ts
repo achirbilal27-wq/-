@@ -276,15 +276,18 @@ function resourceId(): string {
 
 async function getRole(token: string, uid: string, email = ""): Promise<UserRole> {
   if (email.trim().toLowerCase() === PRIMARY_ADMIN_EMAIL) return "admin";
-  const [admin, cmsRole, profile] = await Promise.all([
+  const [admin, cmsRole, profile, recoverySpecialistRole] = await Promise.all([
     firestoreGet(token, "admins/" + encodeURIComponent(uid)),
     firestoreGet(token, "cmsRoles/" + encodeURIComponent(uid)),
     firestoreGet(token, "users/" + encodeURIComponent(uid)),
+    firestoreGet(token, "recoverySpecialistRoles/" + encodeURIComponent(uid)),
   ]);
   const roleFields = decodeFields(cmsRole?.fields);
   if (admin || roleFields.role === "admin") return "admin";
   const profileFields = decodeFields(profile?.fields);
-  if (profileFields.role === "specialist" && profileFields.accountStatus !== "suspended") return "specialist";
+  if (profileFields.role === "specialist" &&
+      profileFields.accountStatus !== "suspended" &&
+      recoverySpecialistRole) return "specialist";
   if (profileFields.role === "family") return "family";
   return "recovering";
 }
@@ -302,7 +305,7 @@ async function requireSpecialist(req: RequestWithAuth): Promise<void> {
   const user = req.firebaseUser;
   const token = req.firebaseIdToken;
   if (!user || !token) throw new ApiError(401, "Sign-in is required.");
-  const role = await getRole(token, user.uid);
+  const role = await getRole(token, user.uid, user.email);
   req.firebaseRole = role;
   if (role !== "specialist" && role !== "admin") {
     throw new ApiError(403, "Verified specialist permission is required.");
@@ -574,38 +577,49 @@ export function createApp() {
       }
       const currentRole = String(targetProfileData.role || "");
       if (currentRole === "admin") throw new ApiError(409, "An administrator account cannot be converted to a specialist.");
-      if (currentRole === "specialist") throw new ApiError(409, "This account is already assigned the specialist role.");
-      if (currentRole !== "recovering" && currentRole !== "family") {
-        throw new ApiError(409, "Only an existing recovering or family account can be assigned as a specialist.");
+      if (!["recovering", "family", "specialist"].includes(currentRole)) {
+        throw new ApiError(409, "Only an existing recovering, family, or verified specialist account can be assigned.");
       }
       const assignmentPath = "recoverySpecialistRoles/" + encodeURIComponent(uid);
       const existingAssignment = await firestoreGet(authReq.firebaseIdToken!, assignmentPath);
       if (existingAssignment) throw new ApiError(409, "A Recovery DZ specialist assignment already exists.");
 
+      if (currentRole === "specialist") {
+        const specialistProfile = await firestoreGet(authReq.firebaseIdToken!, "specialists/spec_" + encodeURIComponent(uid));
+        const specialistData = decodeFields(specialistProfile?.fields);
+        if (!specialistProfile || specialistData.uid !== uid || specialistData.verifiedStatus !== "verified") {
+          throw new ApiError(409, "This account has no verified specialist profile in App-of-rokaya.");
+        }
+      }
+
       const profileFields = { ...(targetProfile.fields || {}) };
-      delete profileFields.updatedAt;
-      profileFields.role = stringField("specialist");
-      await firestoreCommit(authReq.firebaseIdToken!, [
-        {
+      if (currentRole !== "specialist") {
+        delete profileFields.updatedAt;
+        profileFields.role = stringField("specialist");
+      }
+      const writes: Record<string, unknown>[] = [];
+      if (currentRole !== "specialist") {
+        writes.push({
           update: {
             name: documentName("users/" + encodeURIComponent(uid)),
             fields: profileFields,
           },
           updateTransforms: [serverTimestamp("updatedAt")],
-        },
-        {
-          update: {
-            name: documentName(assignmentPath),
-            fields: {
-              uid: stringField(uid),
-              previousRole: stringField(currentRole),
-              assignedBy: stringField(authReq.firebaseUser!.uid),
-            },
+        });
+      }
+      writes.push({
+        update: {
+          name: documentName(assignmentPath),
+          fields: {
+            uid: stringField(uid),
+            previousRole: stringField(currentRole),
+            assignedBy: stringField(authReq.firebaseUser!.uid),
           },
-          updateTransforms: [serverTimestamp("createdAt"), serverTimestamp("updatedAt")],
-          currentDocument: { exists: false },
         },
-      ]);
+        updateTransforms: [serverTimestamp("createdAt"), serverTimestamp("updatedAt")],
+        currentDocument: { exists: false },
+      });
+      await firestoreCommit(authReq.firebaseIdToken!, writes);
       res.json({ assigned: true, uid, role: "specialist" });
     } catch (error) {
       const status = error instanceof ApiError ? error.status : 502;
@@ -760,8 +774,9 @@ export function createApp() {
       }
       const specialistProfile = await firestoreGet(authReq.firebaseIdToken!, "users/" + encodeURIComponent(specialistUid));
       const specialistFields = decodeFields(specialistProfile?.fields);
-      if (specialistFields.role !== "specialist" || specialistFields.accountStatus === "suspended") {
-        throw new ApiError(409, "The selected account is not an active specialist.");
+      const recoveryRole = await firestoreGet(authReq.firebaseIdToken!, "recoverySpecialistRoles/" + encodeURIComponent(specialistUid));
+      if (specialistFields.role !== "specialist" || specialistFields.accountStatus === "suspended" || !recoveryRole) {
+        throw new ApiError(409, "The selected account is not an approved Recovery DZ specialist.");
       }
       const path = "recoveryAppointments/" + id;
       const existing = await firestoreGet(authReq.firebaseIdToken!, path);
