@@ -87,6 +87,20 @@ function safeString(value: unknown, max: number): string | null {
   return text.length > 0 && text.length <= max ? text : null;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function isPublishedCentre(content: unknown, centerId: string, suppliedName: string): boolean {
+  if (!isRecord(content) || !Array.isArray(content.centers)) return false;
+  const centre = content.centers.find((item) => isRecord(item) && item.id === centerId);
+  if (!isRecord(centre) || !isRecord(centre.name)) return false;
+  return ["ar", "fr", "en"].some((language) =>
+    typeof centre.name[language] === "string" &&
+    centre.name[language] === suppliedName
+  );
+}
+
 function bearerToken(req: Request): string | null {
   const header = req.headers.authorization;
   if (!header?.startsWith("Bearer ")) return null;
@@ -683,6 +697,12 @@ export function createApp() {
       }
       const input = validateAppointmentInput(req.body);
       if (!input) throw new ApiError(400, "Appointment request is invalid or consent was not granted.");
+      const publishedCms = parseCmsPayload(
+        await firestoreGet(authReq.firebaseIdToken!, "recoveryCmsState/published")
+      );
+      if (!isPublishedCentre(publishedCms.content, input.centerId, input.centerName)) {
+        throw new ApiError(409, "The selected centre is not in the currently published platform directory.");
+      }
       const id = resourceId();
       const fields = {
         createdByUid: stringField(authReq.firebaseUser!.uid),
