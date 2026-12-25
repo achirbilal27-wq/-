@@ -3,10 +3,12 @@ name: Recovery DZ quality checks
 on:
   push:
     branches:
+      - ROFIA
       - main
       - feat/recovery-admin-controls
   pull_request:
     branches:
+      - ROFIA
       - main
 
 permissions:

@@ -3,6 +3,9 @@ name: Deploy Recovery DZ to GitHub Pages
 on:
   push:
     branches:
+      # ROFIA is the repository's current default branch.
+      - ROFIA
+      # Keep main as a supported deployment branch if it is used later.
       - main
   workflow_dispatch:
 
