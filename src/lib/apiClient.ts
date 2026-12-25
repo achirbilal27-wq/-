@@ -77,3 +77,57 @@ export async function createAppointmentRequest(
     body: JSON.stringify(input),
   });
 }
+
+
+export interface AppointmentRecord {
+  id: string;
+  createdByUid: string;
+  centerId: string;
+  centerName: string;
+  contactAlias: string;
+  contactPhone: string;
+  status: "requested" | "accepted" | "declined" | "completed" | "cancelled";
+  assignedSpecialistUid?: string;
+  createdAt?: string;
+}
+
+export async function loadCurrentRole(idToken: string): Promise<{ uid: string; role: "recovering" | "family" | "specialist" | "admin" }> {
+  return request(idToken, "/api/me");
+}
+
+export async function loadAdminAppointments(idToken: string): Promise<{ appointments: AppointmentRecord[] }> {
+  return request(idToken, "/api/admin/appointments");
+}
+
+export async function provisionSpecialist(idToken: string, uid: string): Promise<{ assigned: boolean; uid: string }> {
+  return request(idToken, "/api/admin/specialists/" + encodeURIComponent(uid), {
+    method: "PUT",
+    body: "{}",
+  });
+}
+
+export async function assignAppointment(
+  idToken: string,
+  appointmentId: string,
+  specialistUid: string
+): Promise<{ assigned: boolean }> {
+  return request(idToken, "/api/admin/appointments/" + encodeURIComponent(appointmentId) + "/assign", {
+    method: "PUT",
+    body: JSON.stringify({ specialistUid }),
+  });
+}
+
+export async function loadSpecialistAppointments(idToken: string): Promise<{ appointments: AppointmentRecord[] }> {
+  return request(idToken, "/api/specialist/appointments");
+}
+
+export async function updateSpecialistAppointment(
+  idToken: string,
+  appointmentId: string,
+  status: "accepted" | "declined" | "completed"
+): Promise<{ updated: boolean }> {
+  return request(idToken, "/api/specialist/appointments/" + encodeURIComponent(appointmentId), {
+    method: "PATCH",
+    body: JSON.stringify({ status }),
+  });
+}
