@@ -550,6 +550,19 @@ useEffect(() => {
       if (!isSafePatchMap(parsed.visualPatches)) {
         throw new Error("بيانات تنسيق العناصر غير صالحة.");
       }
+      const summary = isArabic
+        ? "سيتم استبدال بيانات المنصة الحالية. البرامج: " + parsed.content.programs.length
+          + "، المراكز: " + parsed.content.centers.length
+          + "، الخدمات: " + parsed.content.services.length
+          + "، الأخبار: " + parsed.content.news.length
+          + "، الأسئلة: " + parsed.content.faqs.length
+          + ". هل تريد متابعة الاستيراد؟"
+        : "The backup will replace current platform content. Programs: " + parsed.content.programs.length
+          + ", centers: " + parsed.content.centers.length
+          + ", services: " + parsed.content.services.length
+          + ", news: " + parsed.content.news.length
+          + ", FAQs: " + parsed.content.faqs.length + ". Continue?";
+      if (!window.confirm(summary)) return;
       if (parsed.version === 2) {
         const studio = await import("./AdminControlStudio");
         if (!studio.isValidAdminSiteConfig(parsed.siteConfig)
@@ -810,7 +823,7 @@ useEffect(() => {
                   <div className="rounded-2xl bg-white border border-[#dbe8e9] p-5 space-y-3">
                     <Download className="w-8 h-8 text-[#0d6241]" />
                     <h3 className="font-extrabold text-[#0c2b3c]">{isArabic ? "تصدير نسخة الإدارة" : "Export admin backup"}</h3>
-                    <p className="text-sm text-[#607782]">{isArabic ? "تتضمن مجموعات المحتوى الخمس وتعديلات النصوص والصور والألوان والمواقع فقط." : "Includes the four content collections and saved visual overrides only."}</p>
+                    <p className="text-sm text-[#607782]">{isArabic ? "تتضمن المحتوى والإعدادات ونصوص اللغات ومكتبة الوسائط والتعديلات البصرية." : "Includes all five content collections, site settings, interface translations, media assets, and visual edits."}</p>
                     <button type="button" onClick={exportBackup} className="w-full rounded-xl bg-[#0d6241] text-white py-3 font-bold">{isArabic ? "تحميل ملف JSON" : "Download JSON backup"}</button>
                   </div>
                   <div className="rounded-2xl bg-white border border-[#dbe8e9] p-5 space-y-3">
@@ -822,8 +835,8 @@ useEffect(() => {
                   </div>
                   <div className="md:col-span-2 rounded-2xl bg-white border border-[#dbe8e9] p-5 space-y-3">
                     <h3 className="font-extrabold text-[#0c2b3c]">{isArabic ? "استعادة بيانات Recovery DZ الأصلية" : "Restore Recovery DZ defaults"}</h3>
-                    <p className="text-sm text-[#607782]">{isArabic ? "يعيد مجموعات البرامج والمراكز والخدمات والأخبار والأسئلة الشائعة إلى القيم الموجودة في ملفات المستودع. لا يمس تقدم المستخدم أو تفضيلاته أو المفكرة." : "Restores the five collections to repository defaults. User progress, preferences, and mood journal remain untouched."}</p>
-                    <button type="button" onClick={restoreContent} className="rounded-xl border border-red-200 text-red-700 px-4 py-2.5 text-sm font-bold">{isArabic ? "استعادة مجموعات المحتوى فقط" : "Restore content collections only"}</button>
+                    <p className="text-sm text-[#607782]">{isArabic ? "يعيد محتوى المنصة وهوية الموقع ونصوص الواجهة والوسائط والتعديلات البصرية إلى القيم الأصلية. لا يمس حسابات المستخدمين أو تقدمهم أو تفضيلاتهم أو مفكراتهم." : "Restores Recovery DZ content, branding, interface text, media, and visual edits to repository defaults. User accounts and private progress remain untouched."}</p>
+                    <button type="button" onClick={restoreContent} className="rounded-xl border border-red-200 text-red-700 px-4 py-2.5 text-sm font-bold">{isArabic ? "استعادة جميع إعدادات ومحتوى المنصة" : "Restore all platform content and settings"}</button>
                   </div>
                 </div>
               )}
