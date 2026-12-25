@@ -1,3 +1,4 @@
+import "dotenv/config";
 import express from "express";
 import type { NextFunction, Request, Response } from "express";
 import { randomUUID } from "node:crypto";
@@ -17,6 +18,10 @@ const FIREBASE_DATABASE_ID =
   process.env.FIREBASE_DATABASE_ID ||
   process.env.VITE_FIREBASE_DATABASE_ID ||
   "(default)";
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
+const HAS_GEMINI_KEY = Boolean(GEMINI_API_KEY) &&
+  !GEMINI_API_KEY.startsWith("YOUR_") &&
+  !GEMINI_API_KEY.startsWith("MY_");
 const IDENTITY_BASE = "https://identitytoolkit.googleapis.com/v1";
 const FIRESTORE_BASE = () =>
   "https://firestore.googleapis.com/v1/projects/" +
@@ -114,6 +119,10 @@ function firestoreUrl(path: string): string {
   if (!FIREBASE_PROJECT_ID) throw new ApiError(503, "Firebase project configuration is missing.");
   return FIRESTORE_BASE() + "/" + path;
 }
+function firestoreActionUrl(action: "commit" | "runQuery"): string {
+  if (!FIREBASE_PROJECT_ID) throw new ApiError(503, "Firebase project configuration is missing.");
+  return FIRESTORE_BASE() + ":" + action;
+}
 
 async function firestoreGet(token: string, path: string): Promise<FirestoreDocument | null> {
   const response = await fetch(firestoreUrl(path), {
@@ -133,7 +142,7 @@ async function firestoreCommit(
   writes: Record<string, unknown>[]
 ): Promise<void> {
   if (!writes.length) return;
-  const response = await fetch(firestoreUrl(":commit"), {
+  const response = await fetch(firestoreActionUrl("commit"), {
     method: "POST",
     headers: {
       Authorization: "Bearer " + token,
@@ -148,6 +157,34 @@ async function firestoreCommit(
   }
 }
 
+async function firestoreQueryAll(
+  token: string,
+  collectionId: string,
+  pageSize = 100
+): Promise<FirestoreDocument[]> {
+  const response = await fetch(firestoreActionUrl("runQuery"), {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + token,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId }],
+        orderBy: [{ field: { fieldPath: "createdAt" }, direction: "DESCENDING" }],
+        limit: pageSize,
+      },
+    }),
+  });
+  const payload = (await response.json().catch(() => [])) as Array<{ document?: FirestoreDocument }>;
+  if (!response.ok) {
+    throw new ApiError(response.status === 403 ? 403 : 502, "Firestore query failed.");
+  }
+  return Array.isArray(payload)
+    ? payload.flatMap((row) => row.document ? [row.document] : [])
+    : [];
+}
+
 async function firestoreQuery(
   token: string,
   collectionId: string,
@@ -155,7 +192,7 @@ async function firestoreQuery(
   uid: string,
   pageSize = 50
 ): Promise<FirestoreDocument[]> {
-  const response = await fetch(firestoreUrl(":runQuery"), {
+  const response = await fetch(firestoreActionUrl("runQuery"), {
     method: "POST",
     headers: {
       Authorization: "Bearer " + token,
@@ -567,6 +604,17 @@ export function createApp() {
     }
   });
 
+  app.get("/api/admin/appointments", authenticate, adminOnly, async (req, res) => {
+    try {
+      const authReq = req as RequestWithAuth;
+      const docs = await firestoreQueryAll(authReq.firebaseIdToken!, "appointments", 100);
+      res.json({ appointments: docs.map(appointmentResponse) });
+    } catch (error) {
+      const status = error instanceof ApiError ? error.status : 502;
+      res.status(status).json({ error: error instanceof Error ? error.message : "Could not load appointment requests." });
+    }
+  });
+
   app.get("/api/appointments/mine", authenticate, async (req, res) => {
     try {
       const authReq = req as RequestWithAuth;
@@ -610,7 +658,8 @@ export function createApp() {
         nextStatus as "accepted" | "declined" | "completed",
         "specialist"
       )) throw new ApiError(409, "This appointment status transition is not allowed.");
-      const existingFields = existing.fields || {};
+      const existingFields = { ...(existing.fields || {}) };
+      delete existingFields.updatedAt;
       await firestoreCommit(authReq.firebaseIdToken!, [{
         update: {
           name: documentName(path),
@@ -642,7 +691,8 @@ export function createApp() {
       const path = "appointments/" + id;
       const existing = await firestoreGet(authReq.firebaseIdToken!, path);
       if (!existing) throw new ApiError(404, "Appointment not found.");
-      const existingFields = existing.fields || {};
+      const existingFields = { ...(existing.fields || {}) };
+      delete existingFields.updatedAt;
       await firestoreCommit(authReq.firebaseIdToken!, [{
         update: {
           name: documentName(path),
@@ -670,10 +720,12 @@ export function createApp() {
       if (!canTransitionAppointment(fields.status as "requested" | "accepted" | "declined" | "completed" | "cancelled", "cancelled", "owner")) {
         throw new ApiError(409, "This appointment can no longer be cancelled.");
       }
+      const existingFields = { ...(existing.fields || {}) };
+      delete existingFields.updatedAt;
       await firestoreCommit(authReq.firebaseIdToken!, [{
         update: {
           name: documentName(path),
-          fields: { ...(existing.fields || {}), status: stringField("cancelled") },
+          fields: { ...existingFields, status: stringField("cancelled") },
         },
         updateTransforms: [serverTimestamp("updatedAt")],
       }]);
@@ -689,8 +741,8 @@ export function createApp() {
       const message = safeString(req.body?.message, 1200);
       const language = ["ar", "fr", "en"].includes(req.body?.language) ? req.body.language : "ar";
       if (!message) throw new ApiError(400, "Message must contain 1 to 1200 characters.");
-      if (!process.env.GEMINI_API_KEY) throw new ApiError(503, "Educational assistant is not configured.");
-      const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+      if (!HAS_GEMINI_KEY) throw new ApiError(503, "Educational assistant is not configured.");
+      const ai = new GoogleGenAI({ apiKey: GEMINI_API_KEY });
       const response = await ai.models.generateContent({
         model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
         contents: message,
@@ -709,8 +761,8 @@ export function createApp() {
     try {
       const theme = safeString(req.body?.theme, 60) || "hope";
       const language = ["ar", "fr", "en"].includes(req.body?.language) ? req.body.language : "ar";
-      if (!process.env.GEMINI_API_KEY) throw new ApiError(503, "Calm-card generator is not configured.");
-      const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+      if (!HAS_GEMINI_KEY) throw new ApiError(503, "Calm-card generator is not configured.");
+      const ai = new GoogleGenAI({ apiKey: GEMINI_API_KEY });
       const response = await ai.models.generateContent({
         model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
         contents: "Create a brief, hopeful, non-clinical affirmation card about: " + theme +
