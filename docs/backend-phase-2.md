@@ -87,7 +87,7 @@ The container can also be run locally with `docker build -t recovery-dz-api .` f
 ## Data boundaries
 
 - Journal text, mood notes, personal reflections, and message histories are **not** uploaded by the Recovery DZ API. Existing App-of-rokaya journal, chat, and specialist appointment records remain under their original collections and rules.
-- Appointment records contain only a centre identifier/name, a contact alias, a phone number, consent state, status, timestamps, and role assignment.
+- Appointment records contain only a centre identifier/name, a contact alias, a phone number, consent state, status, timestamps, and role assignment. The published CMS document stores a rules-readable `centerIds` array; API validation checks the localized centre name, and Firestore rules independently require the requested ID to exist in that published list.
 - Users can read only their own appointment records. Specialists can read only records assigned to their UID. Admins may manage all records.
 - New accounts remain `recovering`. A trusted administrator provisions a specialist role through the admin workflow; users cannot self-assign it. The administrator enters the target account UID from Firebase Authentication and then assigns each request to an active specialist.
 - The assistant is educational only. It must not diagnose, prescribe, provide treatment instructions, or replace human support.
