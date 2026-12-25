@@ -5,6 +5,7 @@ export type NavRoute =
   | "about"
   | "events"
   | "gallery"
+  | "surveys"
   | "programs"
   | "centers"
   | "support"
@@ -138,4 +139,23 @@ export interface GalleryItem {
   caption: LocalizedText;
   category: LocalizedText;
   image: string;
+}
+
+
+export type SurveyQuestionType = "short_text" | "long_text" | "single_choice" | "multiple_choice" | "rating";
+
+export interface SurveyQuestion {
+  id: string;
+  type: SurveyQuestionType;
+  title: LocalizedText;
+  required: boolean;
+  options?: LocalizedText[];
+}
+
+export interface PlatformSurvey {
+  id: string;
+  title: LocalizedText;
+  description: LocalizedText;
+  questions: SurveyQuestion[];
+  active: boolean;
 }

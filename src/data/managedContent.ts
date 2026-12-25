@@ -1,4 +1,4 @@
-import type { GalleryItem, ManagedPage, PlatformEvent } from "../types";
+import type { GalleryItem, ManagedPage, PlatformEvent, PlatformSurvey } from "../types";
 
 export const INITIAL_MANAGED_PAGES: ManagedPage[] = [
   {
@@ -23,3 +23,5 @@ export const INITIAL_MANAGED_PAGES: ManagedPage[] = [
 
 export const INITIAL_PLATFORM_EVENTS: PlatformEvent[] = [];
 export const INITIAL_GALLERY_ITEMS: GalleryItem[] = [];
+
+export const INITIAL_PLATFORM_SURVEYS: PlatformSurvey[] = [];
