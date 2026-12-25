@@ -938,10 +938,10 @@ service cloud.firestore {
 
     function validRecoveryCmsState(data, stateKey) {
       return data.keys().hasAll([
-          'stateKey', 'schemaVersion', 'revision', 'payloadJson', 'updatedBy', 'updatedAt'
+          'stateKey', 'schemaVersion', 'revision', 'payloadJson', 'centerIds', 'updatedBy', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'stateKey', 'schemaVersion', 'revision', 'payloadJson', 'updatedBy', 'updatedAt'
+          'stateKey', 'schemaVersion', 'revision', 'payloadJson', 'centerIds', 'updatedBy', 'updatedAt'
         ])
         && data.stateKey == stateKey
         && data.schemaVersion == 1
@@ -949,6 +949,8 @@ service cloud.firestore {
         && data.revision >= 1
         && data.payloadJson is string
         && data.payloadJson.size() <= 950000
+        && data.centerIds is list
+        && data.centerIds.size() <= 500
         && data.updatedBy == request.auth.uid
         && data.updatedAt == request.time;
     }
@@ -1041,6 +1043,8 @@ service cloud.firestore {
         && isVerifiedUser()
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['recovering', 'family']
+        && exists(/databases/$(database)/documents/recoveryCmsState/published)
+        && incoming().centerId in get(/databases/$(database)/documents/recoveryCmsState/published).data.centerIds
         && validRecoveryAppointment(incoming())
         && incoming().createdByUid == request.auth.uid
         && incoming().status == 'requested'
