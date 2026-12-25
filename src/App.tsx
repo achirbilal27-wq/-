@@ -105,6 +105,8 @@ function loadAdminContent(): AdminContent {
   };
 }
 
+const LEGACY_VISUAL_PATCH_KEY = "recovery_dz_admin_visual_patches_v1";
+
 function unpackRecoveryCmsPayload(value: unknown): { content: unknown; visualPatches: PatchMap; siteConfig: AdminSiteConfig; interfaceCopy: AdminInterfaceCopy; mediaAssets: AdminMediaAsset[] } {
   if (value && typeof value === "object" && !Array.isArray(value) && "content" in value) {
     const envelope = value as { content?: unknown; visualPatches?: unknown; siteConfig?: unknown; interfaceCopy?: unknown; mediaAssets?: unknown };
@@ -378,13 +380,29 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
         if (isValidAdminContent(resolvedPayload.content)) {
           setAdminContent(resolvedPayload.content);
         }
-        setVisualPatches(resolvedPayload.visualPatches);
+        let visualPatchesToLoad = resolvedPayload.visualPatches;
+        let migratedLegacyPatches = false;
+        if (isAdmin && Object.keys(visualPatchesToLoad).length === 0) {
+          try {
+            const legacyRaw = localStorage.getItem(LEGACY_VISUAL_PATCH_KEY);
+            if (legacyRaw) {
+              const legacyPatches: unknown = JSON.parse(legacyRaw);
+              if (isValidVisualPatchMap(legacyPatches) && Object.keys(legacyPatches).length > 0) {
+                visualPatchesToLoad = legacyPatches;
+                migratedLegacyPatches = true;
+              }
+            }
+          } catch {
+            // Ignore malformed legacy data; cloud state remains authoritative.
+          }
+        }
+        setVisualPatches(visualPatchesToLoad);
         setSiteConfig(resolvedPayload.siteConfig);
         setInterfaceCopy(resolvedPayload.interfaceCopy);
         setMediaAssets(resolvedPayload.mediaAssets);
         cmsRevisionRef.current = draftRevision;
         setCmsRevision(draftRevision);
-        if (isAdmin && !hasValidDraft) {
+        if (isAdmin && (!hasValidDraft || migratedLegacyPatches)) {
           // Seed the first draft from the current published snapshot or the
           // built-in platform defaults, without publishing automatically.
           setCmsDirty(true);
@@ -420,7 +438,10 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
           if (!active) return;
           cmsRevisionRef.current = result.revision;
           setCmsRevision(result.revision);
-          if (editVersion === cmsEditVersionRef.current) setCmsDirty(false);
+          if (editVersion === cmsEditVersionRef.current) {
+            setCmsDirty(false);
+            try { localStorage.removeItem(LEGACY_VISUAL_PATCH_KEY); } catch { /* optional legacy cleanup */ }
+          }
           setCmsStatus("saved");
           setCmsStatusMessage("");
         })
