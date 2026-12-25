@@ -36,7 +36,6 @@ import {
   SERVICES_LIST,
   TREATMENT_CENTERS,
   UI_COPY,
-  USER_AVATAR_IMAGE,
   t,
 } from "./data/platformData";
 import {
@@ -71,13 +70,13 @@ import { AdminDashboard, isValidAdminCollection } from "./components/AdminDashbo
 import type { AdminContent } from "./components/AdminDashboard";
 import { AuthGate } from "./components/AuthGate";
 import {
-  AuthSession,
   clearAuthSession,
   getAdminAccess,
   loadModuleProgress,
   restoreAuthSession,
   syncModuleProgress,
 } from "./lib/firebaseRest";
+import type { AuthSession } from "./lib/firebaseRest";
 
 const STORAGE_KEY_MODULES = "recovery_dz_completed_modules_v1";
 const STORAGE_KEY_PREFS = "recovery_dz_prefs_v1";
@@ -495,12 +494,13 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
         {/* User Greeting Block */}
         <div className="flex flex-col items-center text-center mb-5">
           <div className="relative">
-            <img
-              src={USER_AVATAR_IMAGE}
-              alt={prefs.displayName}
-              referrerPolicy="no-referrer"
-              className="w-[74px] h-[74px] rounded-full object-cover border-[3px] border-white shadow-sm bg-[#DAE9F2]"
-            />
+            <div
+              role="img"
+              aria-label={prefs.displayName}
+              className="w-[74px] h-[74px] rounded-full border-[3px] border-white shadow-sm bg-[#DAE9F2] text-[#0D6241] flex items-center justify-center text-[28px] font-extrabold"
+            >
+              {prefs.displayName.trim().charAt(0) || "م"}
+            </div>
             <span
               className="absolute bottom-0 end-0.5 w-6 h-6 rounded-full bg-[#17904B] border-2 border-white flex items-center justify-center text-white"
               aria-hidden="true"
