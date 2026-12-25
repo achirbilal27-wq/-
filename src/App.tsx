@@ -52,6 +52,7 @@ import {
   ManagedPage,
   PlatformEvent,
   GalleryItem,
+  PlatformSurvey,
 } from "./types";
 import {
   AlgeriaFlagIcon,
@@ -72,8 +73,8 @@ import {
   SupportView,
 } from "./components/SecondaryViews";
 import { EditableSvgStudio } from "./components/EditableSvgStudio";
-import { ManagedAboutView, ManagedEventsView, ManagedGalleryView } from "./components/ManagedContentViews";
-import { INITIAL_GALLERY_ITEMS, INITIAL_MANAGED_PAGES, INITIAL_PLATFORM_EVENTS } from "./data/managedContent";
+import { ManagedAboutView, ManagedEventsView, ManagedGalleryView, ManagedSurveysView } from "./components/ManagedContentViews";
+import { INITIAL_GALLERY_ITEMS, INITIAL_MANAGED_PAGES, INITIAL_PLATFORM_EVENTS, INITIAL_PLATFORM_SURVEYS } from "./data/managedContent";
 import { AdminDashboard, isValidAdminContent, isValidVisualPatchMap } from "./components/AdminDashboard";
 import type { PatchMap } from "./components/AdminDashboard";
 import { DEFAULT_ADMIN_SITE_CONFIG, isValidAdminInterfaceCopy, isValidAdminMediaAssets, isValidAdminSiteConfig } from "./components/AdminControlStudio";
@@ -113,6 +114,7 @@ function loadAdminContent(): AdminContent {
     pages: structuredClone(INITIAL_MANAGED_PAGES),
     events: structuredClone(INITIAL_PLATFORM_EVENTS),
     gallery: structuredClone(INITIAL_GALLERY_ITEMS),
+    surveys: structuredClone(INITIAL_PLATFORM_SURVEYS),
   };
 }
 
@@ -126,6 +128,7 @@ function normalizeAdminContent(value: unknown): AdminContent | null {
     pages: Array.isArray(stored.pages) ? stored.pages : defaults.pages,
     events: Array.isArray(stored.events) ? stored.events : defaults.events,
     gallery: Array.isArray(stored.gallery) ? stored.gallery : defaults.gallery,
+    surveys: Array.isArray(stored.surveys) ? stored.surveys : defaults.surveys,
   };
 }
 
@@ -212,7 +215,7 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
   const [cmsRevision, setCmsRevision] = useState(0);
   const cmsRevisionRef = useRef(0);
   const cmsEditVersionRef = useRef(0);
-  const adminFooterTap = useRef({ count: 0, lastAt: 0 });
+  const adminLogoTap = useRef({ count: 0, lastAt: 0 });
   const programs = adminContent.programs;
   const centers = adminContent.centers;
   const services = adminContent.services;
@@ -392,7 +395,7 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
         const storedPayload = unpackRecoveryCmsPayload(storedState.payload);
         const storedContent = storedPayload.content as Partial<AdminContent> | null;
         const hasValidDraft = isAdmin && isValidAdminContent(storedPayload.content)
-          && Array.isArray(storedContent?.pages) && Array.isArray(storedContent?.events) && Array.isArray(storedContent?.gallery);
+          && Array.isArray(storedContent?.pages) && Array.isArray(storedContent?.events) && Array.isArray(storedContent?.gallery) && Array.isArray(storedContent?.surveys);
         let resolvedPayload = storedPayload;
         const draftRevision = isAdmin ? storedState.revision : 0;
 
@@ -695,6 +698,7 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
     { key: "about", label: lang === "ar" ? "عن المنصة" : lang === "fr" ? "À propos" : "About", icon: <Info className="w-[18px] h-[18px]" /> },
     { key: "events", label: lang === "ar" ? "الفعاليات" : lang === "fr" ? "Événements" : "Events", icon: <CalendarDays className="w-[18px] h-[18px]" /> },
     { key: "gallery", label: lang === "ar" ? "المعرض" : lang === "fr" ? "Galerie" : "Gallery", icon: <Images className="w-[18px] h-[18px]" /> },
+    { key: "surveys", label: lang === "ar" ? "الاستبيانات" : lang === "fr" ? "Enquêtes" : "Surveys", icon: <BarChart3 className="w-[18px] h-[18px]" /> },
     {
       key: "programs",
       label: t(interfaceCopy.nav.programs, lang),
@@ -1036,7 +1040,21 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
             {/* End Zone (LEFT in RTL): Recovery DZ Brand Logo matching screenshot */}
             <button
               type="button"
-              onClick={() => navigate("home")}
+              onClick={() => {
+                navigate("home");
+                if (!isAdmin) return;
+                const now = Date.now();
+                if (now - adminLogoTap.current.lastAt > 1800) {
+                  adminLogoTap.current = { count: 1, lastAt: now };
+                  return;
+                }
+                adminLogoTap.current = { count: adminLogoTap.current.count + 1, lastAt: now };
+                if (adminLogoTap.current.count >= 3) {
+                  adminLogoTap.current = { count: 0, lastAt: 0 };
+                  setAdminOpen(true);
+                }
+              }}
+              aria-label="Recovery DZ home. Administrators can triple-click to open editing."
               className="flex items-center gap-2.5 shrink-0 cursor-pointer text-start"
               dir="ltr"
             >
@@ -1405,6 +1423,7 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
           {route === "about" && <ManagedAboutView pages={adminContent.pages} language={lang} />}
           {route === "events" && <ManagedEventsView events={adminContent.events} language={lang} />}
           {route === "gallery" && <ManagedGalleryView items={adminContent.gallery} language={lang} />}
+          {route === "surveys" && <ManagedSurveysView surveys={adminContent.surveys} language={lang} />}
 
           {route === "programs" && (
             <ProgramsView
@@ -1457,20 +1476,7 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
           {route === "help" && <HelpView language={lang} faqs={faqs} />}
 
           {/* TRUST FOOTER STRIP matching screenshot */}
-          <footer
-            onClick={isAdmin ? (event) => {
-              const now = Date.now();
-              if (now - adminFooterTap.current.lastAt > 1800) {
-                adminFooterTap.current = { count: 1, lastAt: now };
-              } else {
-                adminFooterTap.current = { count: adminFooterTap.current.count + 1, lastAt: now };
-              }
-              if (event.detail >= 3 || adminFooterTap.current.count >= 3) {
-                adminFooterTap.current = { count: 0, lastAt: 0 };
-                setAdminOpen(true);
-              }
-            } : undefined}
-            className={`relative rounded-[18px] bg-[#E8F2F1] border border-[#D4E4E2] overflow-hidden min-h-[78px] flex items-center mt-2 ${isAdmin ? "cursor-pointer" : ""}`}>
+          <footer className="relative rounded-[18px] bg-[#E8F2F1] border border-[#D4E4E2] overflow-hidden min-h-[78px] flex items-center mt-2">
             {/* Flowing Algerian Flag Wave on start corner (RIGHT in RTL) */}
             <div className="hidden md:block absolute top-0 bottom-0 start-0 pointer-events-none">
               <FooterAlgerianWave />
@@ -1626,6 +1632,7 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
           pages: INITIAL_MANAGED_PAGES,
           events: INITIAL_PLATFORM_EVENTS,
           gallery: INITIAL_GALLERY_ITEMS,
+          surveys: INITIAL_PLATFORM_SURVEYS,
         }}
         cmsStatus={cmsStatus}
         cmsStatusMessage={cmsStatusMessage}
