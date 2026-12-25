@@ -135,3 +135,20 @@ export async function updateSpecialistAppointment(
     body: JSON.stringify({ status }),
   });
 }
+
+
+export interface CalmCard {
+  headline: string;
+  subline: string;
+}
+
+export async function createCalmCard(
+  idToken: string,
+  theme: "hope" | "patience" | "new_step" | "self_care",
+  language: "ar" | "fr" | "en"
+): Promise<CalmCard> {
+  return request(idToken, "/api/calm-card", {
+    method: "POST",
+    body: JSON.stringify({ theme, language }),
+  });
+}
