@@ -164,3 +164,9 @@ export async function cancelMyAppointment(idToken: string, appointmentId: string
     body: "{}",
   });
 }
+
+export async function removeSpecialistRole(idToken: string, uid: string): Promise<{ removed: boolean; restoredRole: string }> {
+  return request(idToken, "/api/admin/specialists/" + encodeURIComponent(uid), {
+    method: "DELETE",
+  });
+}
