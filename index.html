@@ -21,9 +21,26 @@
       href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
+    <style>
+      body { margin: 0; min-height: 100vh; background: #f3f8f7; }
+      #root { min-height: 100vh; }
+      .boot-fallback { min-height: 100vh; display: grid; place-items: center; padding: 24px; box-sizing: border-box; font-family: Cairo, system-ui, sans-serif; color: #0c2b3c; text-align: center; }
+      .boot-fallback-card { max-width: 420px; padding: 24px; border: 1px solid #dce8e7; border-radius: 20px; background: #fff; }
+      .boot-fallback-mark { width: 44px; height: 44px; margin: 0 auto 14px; border-radius: 14px; background: #0d6241; animation: bootPulse 1.2s ease-in-out infinite alternate; }
+      @keyframes bootPulse { from { opacity: .55; transform: scale(.92); } to { opacity: 1; transform: scale(1); } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <main class="boot-fallback" lang="ar" dir="rtl">
+        <section class="boot-fallback-card">
+          <div class="boot-fallback-mark" aria-hidden="true"></div>
+          <h1>Recovery DZ</h1>
+          <p>جارٍ تحميل واجهة المنصة…</p>
+          <noscript><p>يرجى تفعيل JavaScript لعرض المنصة.</p></noscript>
+        </section>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
