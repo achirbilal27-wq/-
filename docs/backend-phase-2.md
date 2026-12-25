@@ -5,7 +5,7 @@ This repository is split into two deployable parts:
 - **Web app:** React/Vite on GitHub Pages. It remains static.
 - **API:** Express service in `server.ts`, packaged by `Dockerfile` and suitable for Cloud Run or another Node 22 HTTPS host.
 
-The API verifies every Firebase ID token with Firebase Identity Toolkit (`accounts:lookup`). All Firestore requests use the caller's ID token, so Firestore Security Rules remain in force; the API does not use a service-account key and does not trust a UID or role supplied in the request body.
+The API verifies every Firebase ID token with Firebase Identity Toolkit (`accounts:lookup`). All Firestore requests use the caller's ID token, so Firestore Security Rules remain in force; the API does not use a service-account key and does not trust a UID or role supplied in the request body. Recovery query results are sorted by creation timestamp in the API to avoid adding or overwriting composite indexes in the shared database.
 
 ## Shared Firebase database compatibility
 
@@ -80,7 +80,7 @@ The container listens on `PORT` and exposes `GET /api/health`.
 
 1. Enable Firebase Email/Password Authentication.
 2. Authorize the GitHub Pages origin in Firebase Authentication.
-3. Deploy `firestore.rules` to the exact database in `FIREBASE_DATABASE_ID`.
+3. Deploy the merged `firestore.rules` to the exact database in `FIREBASE_DATABASE_ID`. The deploy config intentionally does not manage composite indexes, so existing App-of-rokaya indexes are not replaced. Recovery request queries use equality filters and sort results in the API.
 4. Deploy the API container and configure server-side environment variables.
 5. Set `VITE_API_BASE_URL` in the Pages build environment.
 6. Verify `/api/health`, sign in with a verified account, and test the admin, user, and specialist permissions.
