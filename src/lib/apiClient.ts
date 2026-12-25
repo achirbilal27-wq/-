@@ -51,10 +51,14 @@ export async function loadCmsDraft(idToken: string): Promise<CmsResponse> {
   return request<CmsResponse>(idToken, "/api/admin/cms/draft");
 }
 
-export async function saveCmsDraft(idToken: string, content: AdminContent): Promise<{ saved: boolean; revision: number }> {
+export async function saveCmsDraft(
+  idToken: string,
+  content: AdminContent,
+  expectedRevision = 0
+): Promise<{ saved: boolean; revision: number }> {
   return request(idToken, "/api/admin/cms/draft", {
     method: "PUT",
-    body: JSON.stringify({ content }),
+    body: JSON.stringify({ content, expectedRevision }),
   });
 }
 
