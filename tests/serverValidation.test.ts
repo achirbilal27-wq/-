@@ -1,0 +1,58 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  canTransitionAppointment,
+  isValidAdminCollection,
+  isValidAdminContent,
+  validateAppointmentInput,
+} from "../src/lib/serverValidation";
+
+const localized = { ar: "نص", fr: "Texte", en: "Text" };
+
+test("appointment request requires consent and bounded contact fields", () => {
+  const valid = {
+    centerId: "algiers-frantz",
+    centerName: "مركز باب الواد",
+    contactAlias: "مستخدم",
+    contactPhone: "+213 555 123 456",
+    consentDataProcessing: true,
+  };
+  assert.deepEqual(validateAppointmentInput(valid), valid);
+  assert.equal(validateAppointmentInput({ ...valid, consentDataProcessing: false }), null);
+  assert.equal(validateAppointmentInput({ ...valid, contactPhone: "call me" }), null);
+  assert.equal(validateAppointmentInput({ ...valid, centerId: "../other" }), null);
+});
+
+test("specialist appointment transitions are constrained", () => {
+  assert.equal(canTransitionAppointment("requested", "accepted", "specialist"), true);
+  assert.equal(canTransitionAppointment("requested", "declined", "specialist"), true);
+  assert.equal(canTransitionAppointment("accepted", "completed", "specialist"), true);
+  assert.equal(canTransitionAppointment("requested", "completed", "specialist"), false);
+  assert.equal(canTransitionAppointment("completed", "cancelled", "owner"), false);
+});
+
+test("CMS FAQ collection enforces localized fields and unique IDs", () => {
+  const valid = [{ id: "faq-1", q: localized, a: localized }];
+  assert.equal(isValidAdminCollection("faqs", valid), true);
+  assert.equal(isValidAdminCollection("faqs", [{ ...valid[0], id: "" }]), false);
+  assert.equal(isValidAdminCollection("faqs", [valid[0], valid[0]]), false);
+  assert.equal(isValidAdminCollection("faqs", [{ id: "faq-2", q: { ar: "x" }, a: localized }]), false);
+});
+
+test("CMS document requires all five valid collections and rejects unknown keys", () => {
+  const content = {
+    programs: [{ id: "program-1", title: localized, subtitle: localized, description: localized,
+      cardBg: "#fff", btnBg: "#000", btnHover: "#111", iconColor: "#222",
+      accentText: "#333", borderColor: "#444",
+      modules: [{ id: "module-1", title: localized, description: localized,
+        durationMinutes: 5, category: "reading" }] }],
+    centers: [{ id: "center-1", name: localized, wilaya: localized, address: localized, hours: localized,
+      wilayaCode: "16", phone: "100", type: "public", specialties: [localized], mapX: 20, mapY: 30 }],
+    services: [{ id: "service-1", category: "social", title: localized, summary: localized,
+      details: localized, eligibility: localized, contactLine: "100" }],
+    news: [{ id: "news-1", title: localized, subtitle: localized, body: localized, date: localized }],
+    faqs: [{ id: "faq-1", q: localized, a: localized }],
+  };
+  assert.equal(isValidAdminContent(content), true);
+  assert.equal(isValidAdminContent({ ...content, extra: [] }), false);
+});
