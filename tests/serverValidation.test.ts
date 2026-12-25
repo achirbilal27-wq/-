@@ -54,5 +54,12 @@ test("CMS document requires all five valid collections and rejects unknown keys"
     faqs: [{ id: "faq-1", q: localized, a: localized }],
   };
   assert.equal(isValidAdminContent(content), true);
+  const realPlatformCoordinates = {
+    ...content,
+    centers: [{ ...content.centers[0], mapX: 158, mapY: 162 }],
+    news: [{ id: "news-2", title: localized, subtitle: localized, body: localized, date: localized,
+      image: "/assets/awareness-ribbon.jpg" }],
+  };
+  assert.equal(isValidAdminContent(realPlatformCoordinates), true);
   assert.equal(isValidAdminContent({ ...content, extra: [] }), false);
 });
