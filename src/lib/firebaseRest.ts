@@ -36,6 +36,13 @@ interface IdentityToolkitResponse {
   expiresIn?: string;
   emailVerified?: boolean;
   error?: { message?: string };
+  users?: Array<{
+    localId?: string;
+    email?: string;
+    displayName?: string;
+    emailVerified?: boolean;
+    disabled?: boolean;
+  }>;
 }
 
 interface FirestoreDocument {
@@ -286,18 +293,38 @@ export async function signInWithEmail(
     returnSecureToken: true,
   });
 
-  if (!result.emailVerified) {
-    if (result.idToken) {
-      try {
-        await sendVerificationEmail(result.idToken);
-      } catch {
-        // Keep the verification-required result even if resend is temporarily unavailable.
-      }
+  if (!result.idToken) {
+    throw new FirebaseServiceError("INVALID_AUTH_RESPONSE");
+  }
+
+  // signInWithPassword does not reliably include emailVerified in its response.
+  // Fetch the canonical account record before allowing any Firestore access.
+  const accountInfo = await identityRequest("accounts:lookup", {
+    idToken: result.idToken,
+  });
+  const verifiedAccount = accountInfo.users?.[0];
+
+  if (!verifiedAccount || verifiedAccount.disabled) {
+    throw new FirebaseServiceError("USER_DISABLED");
+  }
+
+  if (!verifiedAccount.emailVerified) {
+    try {
+      await sendVerificationEmail(result.idToken);
+    } catch {
+      // Keep the verification-required result even if resend is temporarily unavailable.
     }
     throw new FirebaseServiceError("EMAIL_NOT_VERIFIED");
   }
 
-  const session = makeSession(result, email);
+  const session = makeSession(
+    {
+      ...result,
+      email: result.email || verifiedAccount.email,
+      displayName: result.displayName || verifiedAccount.displayName,
+    },
+    email
+  );
   await ensureUserProfile(session, consentGranted);
   storeSession(session);
   return session;
