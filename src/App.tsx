@@ -83,6 +83,8 @@ import {
   loadRecoveryCmsState,
   saveRecoveryCmsDraft,
   publishRecoveryCmsDraft,
+  loadRecoveryCmsVersions,
+  restoreRecoveryCmsVersion,
 } from "./lib/firebaseRest";
 import type { AuthSession } from "./lib/firebaseRest";
 import {
@@ -431,6 +433,32 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
       window.clearTimeout(timer);
     };
   }, [adminContent, visualPatches, siteConfig, interfaceCopy, mediaAssets, cmsDirty, cmsLoadReady, isAdmin, session.uid, session.idToken]);
+
+  const handleRestoreCmsVersion = async (versionId: string): Promise<boolean> => {
+    if (!isAdmin || !cmsLoadReady) return false;
+    try {
+      const restored = await restoreRecoveryCmsVersion(session, versionId, cmsRevisionRef.current);
+      const snapshot = await loadRecoveryCmsState(session, "draft");
+      const payload = unpackRecoveryCmsPayload(snapshot.payload);
+      if (!isValidAdminContent(payload.content)) return false;
+      cmsEditVersionRef.current += 1;
+      setAdminContent(payload.content);
+      setVisualPatches(payload.visualPatches);
+      setSiteConfig(payload.siteConfig);
+      setInterfaceCopy(payload.interfaceCopy);
+      setMediaAssets(payload.mediaAssets);
+      cmsRevisionRef.current = restored.revision;
+      setCmsRevision(restored.revision);
+      setCmsDirty(false);
+      setCmsStatus("saved");
+      setCmsStatusMessage("");
+      return true;
+    } catch (error) {
+      setCmsStatus("error");
+      setCmsStatusMessage(error instanceof Error ? error.message : "تعذرت استعادة إصدار CMS.");
+      return false;
+    }
+  };
 
   const handlePublishCms = async (): Promise<boolean> => {
     if (!isAdmin || !cmsLoadReady) return false;
@@ -1524,6 +1552,8 @@ function RecoveryDashboard({ session, isAdmin, onSignOut }: RecoveryDashboardPro
         onInterfaceCopyChange={(next) => { cmsEditVersionRef.current += 1; setInterfaceCopy(next); setCmsDirty(true); }}
         mediaAssets={mediaAssets}
         onMediaAssetsChange={(next) => { cmsEditVersionRef.current += 1; setMediaAssets(next); setCmsDirty(true); }}
+        onLoadVersions={() => loadRecoveryCmsVersions(session)}
+        onRestoreVersion={handleRestoreCmsVersion}
         onVisualPatchesChange={(next) => {
           cmsEditVersionRef.current += 1;
           setVisualPatches(next);
