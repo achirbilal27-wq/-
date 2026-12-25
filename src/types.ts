@@ -25,7 +25,7 @@ export interface ProgramModule {
 }
 
 export interface RecoveryProgram {
-  id: "family" | "relapse" | "mental" | "life";
+  id: string;
   title: LocalizedText;
   subtitle: LocalizedText;
   description: LocalizedText;
