@@ -65,6 +65,7 @@ interface IdentityToolkitResponse {
 
 interface FirestoreDocument {
   name?: string;
+  updateTime?: string;
   fields?: Record<string, Record<string, unknown>>;
 }
 
@@ -533,6 +534,232 @@ export async function getAdminAccess(session: AuthSession): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+
+export type RecoveryCmsStateKey = "draft" | "published";
+
+export interface RecoveryCmsSnapshot {
+  payload: unknown;
+  revision: number;
+}
+
+export interface RecoveryCmsVersion {
+  id: string;
+  revision: number;
+  createdAt: string;
+  actorUid: string;
+}
+
+function recoveryCmsDocumentName(stateKey: RecoveryCmsStateKey): string {
+  return "projects/" + FIREBASE_PROJECT_ID +
+    "/databases/" + FIREBASE_DATABASE_ID +
+    "/documents/recoveryCmsState/" + stateKey;
+}
+
+function recoveryCmsRevision(document: FirestoreDocument | null): number {
+  const raw = document?.fields?.revision?.integerValue;
+  const revision = typeof raw === "string" ? Number(raw) : Number.NaN;
+  return Number.isSafeInteger(revision) && revision >= 0 ? revision : 0;
+}
+
+function recoveryCmsPayload(document: FirestoreDocument | null): unknown {
+  const raw = document?.fields?.payloadJson?.stringValue;
+  if (typeof raw !== "string" || raw.length > 950000) return null;
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    throw new FirebaseServiceError("INVALID_RECOVERY_CMS_JSON", "بيانات إدارة المنصة المخزنة غير صالحة.");
+  }
+}
+
+export async function loadRecoveryCmsState(
+  session: AuthSession,
+  stateKey: RecoveryCmsStateKey
+): Promise<RecoveryCmsSnapshot> {
+  const document = await firestoreRequest(
+    "recoveryCmsState/" + stateKey,
+    session.idToken,
+    {},
+    true
+  ) as unknown as FirestoreDocument | null;
+  return {
+    payload: recoveryCmsPayload(document),
+    revision: recoveryCmsRevision(document),
+  };
+}
+
+export async function saveRecoveryCmsDraft(
+  session: AuthSession,
+  payload: unknown,
+  centerIds: string[],
+  expectedRevision: number
+): Promise<{ saved: true; revision: number }> {
+  const payloadJson = JSON.stringify(payload);
+  if (typeof payloadJson !== "string" || payloadJson.length > 900000) {
+    throw new FirebaseServiceError("RECOVERY_CMS_TOO_LARGE", "حجم مسودة المنصة يتجاوز الحد الآمن للحفظ.");
+  }
+  if (!Array.isArray(centerIds) || centerIds.length > 500 ||
+      !centerIds.every((id) => typeof id === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(id))) {
+    throw new FirebaseServiceError("INVALID_RECOVERY_CMS_CENTERS", "قائمة المراكز غير صالحة.");
+  }
+  if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
+    throw new FirebaseServiceError("INVALID_RECOVERY_CMS_REVISION", "رقم إصدار المسودة غير صالح.");
+  }
+
+  const current = await firestoreRequest(
+    "recoveryCmsState/draft",
+    session.idToken,
+    {},
+    true
+  ) as unknown as FirestoreDocument | null;
+  const currentRevision = recoveryCmsRevision(current);
+  if (currentRevision !== expectedRevision) {
+    throw new FirebaseServiceError("RECOVERY_CMS_CONFLICT", "تغيّرت المسودة في جلسة أخرى. أعد تحميلها قبل الحفظ.");
+  }
+
+  const revision = currentRevision + 1;
+  await commitWrites(session.idToken, [{
+    update: {
+      name: recoveryCmsDocumentName("draft"),
+      fields: {
+        stateKey: encodeString("draft"),
+        schemaVersion: { integerValue: "1" },
+        revision: { integerValue: String(revision) },
+        payloadJson: encodeString(payloadJson),
+        centerIds: { arrayValue: { values: centerIds.map((id) => ({ stringValue: id })) } },
+        updatedBy: encodeString(session.uid),
+      },
+    },
+    updateTransforms: [{ fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }],
+    currentDocument: current?.updateTime
+      ? { updateTime: current.updateTime }
+      : { exists: false },
+  }]);
+  return { saved: true, revision };
+}
+
+export async function loadRecoveryCmsVersions(session: AuthSession): Promise<RecoveryCmsVersion[]> {
+  const response = await firestoreRequest("recoveryCmsVersions?pageSize=50", session.idToken) as Record<string, unknown>;
+  const documents = Array.isArray(response.documents) ? response.documents as FirestoreDocument[] : [];
+  return documents.map((document) => {
+    const fields = document.fields || {};
+    const name = typeof document.name === "string" ? document.name : "";
+    return {
+      id: name.split("/").pop() || "",
+      revision: Number(fields.revision?.integerValue || 0),
+      createdAt: String(fields.createdAt?.timestampValue || ""),
+      actorUid: String(fields.actorUid?.stringValue || ""),
+    };
+  }).filter((version) => /^[a-f0-9]{32}$/.test(version.id) && Number.isSafeInteger(version.revision))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export async function restoreRecoveryCmsVersion(
+  session: AuthSession,
+  versionId: string,
+  expectedRevision: number
+): Promise<{ saved: true; revision: number }> {
+  if (!/^[a-f0-9]{32}$/.test(versionId)) {
+    throw new FirebaseServiceError("INVALID_RECOVERY_CMS_VERSION", "معرّف الإصدار غير صالح.");
+  }
+  const document = await firestoreRequest(
+    "recoveryCmsVersions/" + versionId,
+    session.idToken,
+    {},
+    true
+  ) as unknown as FirestoreDocument | null;
+  const payload = recoveryCmsPayload(document);
+  if (!document || !payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new FirebaseServiceError("RECOVERY_CMS_VERSION_MISSING", "الإصدار المطلوب غير موجود أو غير صالح.");
+  }
+  const content = (payload as { content?: unknown }).content;
+  const centers = content && typeof content === "object" && !Array.isArray(content)
+    ? (content as { centers?: unknown }).centers : null;
+  const centerIds = Array.isArray(centers)
+    ? centers.map((center) => center && typeof center === "object" ? (center as { id?: unknown }).id : null)
+    : [];
+  if (!centerIds.every((id) => typeof id === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(id))) {
+    throw new FirebaseServiceError("INVALID_RECOVERY_CMS_VERSION", "بيانات المراكز في الإصدار غير صالحة.");
+  }
+  return saveRecoveryCmsDraft(session, payload, centerIds as string[], expectedRevision);
+}
+
+export async function publishRecoveryCmsDraft(
+  session: AuthSession
+): Promise<{ published: true; revision: number }> {
+  const draft = await firestoreRequest(
+    "recoveryCmsState/draft",
+    session.idToken,
+    {},
+    true
+  ) as unknown as FirestoreDocument | null;
+  const payload = recoveryCmsPayload(draft);
+  const revision = recoveryCmsRevision(draft);
+  if (!draft || !payload || revision < 1) {
+    throw new FirebaseServiceError("RECOVERY_CMS_DRAFT_MISSING", "لا توجد مسودة صالحة للنشر.");
+  }
+
+  const centerIds = draft.fields?.centerIds;
+  const published = await firestoreRequest(
+    "recoveryCmsState/published",
+    session.idToken,
+    {},
+    true
+  ) as unknown as FirestoreDocument | null;
+  const auditId = globalThis.crypto.randomUUID().replace(/-/g, "");
+  const versionId = globalThis.crypto.randomUUID().replace(/-/g, "");
+  const writes: Record<string, unknown>[] = [
+    {
+      update: {
+        name: recoveryCmsDocumentName("published"),
+        fields: {
+          stateKey: encodeString("published"),
+          schemaVersion: { integerValue: "1" },
+          revision: { integerValue: String(revision) },
+          payloadJson: draft.fields?.payloadJson,
+          centerIds: centerIds || { arrayValue: { values: [] } },
+          updatedBy: encodeString(session.uid),
+        },
+      },
+      updateTransforms: [{ fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }],
+      currentDocument: published?.updateTime
+        ? { updateTime: published.updateTime }
+        : { exists: false },
+    },
+    {
+      update: {
+        name: "projects/" + FIREBASE_PROJECT_ID +
+          "/databases/" + FIREBASE_DATABASE_ID +
+          "/documents/recoveryCmsVersions/" + versionId,
+        fields: {
+          versionId: encodeString(versionId),
+          revision: { integerValue: String(revision) },
+          payloadJson: draft.fields?.payloadJson,
+          actorUid: encodeString(session.uid),
+        },
+      },
+      updateTransforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }],
+      currentDocument: { exists: false },
+    },
+    {
+      update: {
+        name: "projects/" + FIREBASE_PROJECT_ID +
+          "/databases/" + FIREBASE_DATABASE_ID +
+          "/documents/recoveryCmsAuditLogs/" + auditId,
+        fields: {
+          actorUid: encodeString(session.uid),
+          action: encodeString("publish_cms"),
+          targetType: encodeString("cmsState"),
+          targetId: encodeString("published"),
+        },
+      },
+      updateTransforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }],
+      currentDocument: { exists: false },
+    },
+  ];
+  await commitWrites(session.idToken, writes);
+  return { published: true, revision };
 }
 
 export async function loadModuleProgress(

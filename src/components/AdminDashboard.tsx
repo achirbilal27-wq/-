@@ -1,6 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Download, Eye, FileJson, Move, Palette, RotateCcw, Save, Settings2, Type, Upload, X } from "lucide-react";
 import { FAQItem, Language, NewsArticle, RecoveryProgram, ServiceItem, TreatmentCenter } from "../types";
+import { AdminControlStudio } from "./AdminControlStudio";
+import { DEFAULT_ADMIN_SITE_CONFIG } from "./AdminControlStudio";
+import type { AdminInterfaceCopy, AdminMediaAsset, AdminSiteConfig } from "./AdminControlStudio";
+import { UI_COPY } from "../data/platformData";
+import type { RecoveryCmsVersion } from "../lib/firebaseRest";
+
+function ImageIconFallback() { return <Upload className="h-4 w-4" />; }
 
 export interface AdminContent {
   programs: RecoveryProgram[];
@@ -11,7 +18,7 @@ export interface AdminContent {
 }
 
 type CollectionKey = keyof AdminContent;
-type VisualPatch = {
+export type VisualPatch = {
   text?: string;
   src?: string;
   color?: string;
@@ -21,10 +28,9 @@ type VisualPatch = {
   order?: number;
   original?: { text?: string; src?: string; color?: string; fontFamily?: string; translate?: string; order?: string; tagName?: string; className?: string };
 };
-type PatchMap = Record<string, VisualPatch>;
+export type PatchMap = Record<string, VisualPatch>;
 type Selection = { key: string; path: number[]; tag: string; kind: "text" | "image" | "element"; label: string };
 
-const PATCH_STORAGE_KEY = "recovery_dz_admin_visual_patches_v1";
 const COLLECTIONS: { key: CollectionKey; label: string; labelEn: string }[] = [
   { key: "programs", label: "البرامج", labelEn: "Programs" },
   { key: "centers", label: "مراكز العلاج والمرافقة", labelEn: "Care centers" },
@@ -40,16 +46,6 @@ const FONTS = [
   { value: "Inter, sans-serif", label: "Inter" },
   { value: "Georgia, serif", label: "Georgia" },
 ];
-
-function readPatches(): PatchMap {
-  try {
-    const raw = localStorage.getItem(PATCH_STORAGE_KEY);
-    const parsed: unknown = raw ? JSON.parse(raw) : {};
-    return isSafePatchMap(parsed) ? parsed : {};
-  } catch {
-    return {};
-  }
-}
 
 function getElementPath(root: HTMLElement, element: HTMLElement): number[] | null {
   const path: number[] = [];
@@ -201,6 +197,10 @@ function isSafePatchMap(value: unknown): value is PatchMap {
   });
 }
 
+export function isValidVisualPatchMap(value: unknown): value is PatchMap {
+  return isSafePatchMap(value);
+}
+
 function downloadJson(filename: string, value: unknown) {
   const blob = new Blob([JSON.stringify(value, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
@@ -222,6 +222,16 @@ export function AdminDashboard({
   content,
   defaults,
   onContentChange,
+  visualPatches,
+  onVisualPatchesChange,
+  siteConfig,
+  onSiteConfigChange,
+  interfaceCopy,
+  onInterfaceCopyChange,
+  mediaAssets,
+  onMediaAssetsChange,
+  onLoadVersions,
+  onRestoreVersion,
   cmsStatus = "loading",
   cmsStatusMessage = "",
   onPublish,
@@ -235,14 +245,25 @@ export function AdminDashboard({
   content: AdminContent;
   defaults: AdminContent;
   onContentChange: (next: AdminContent) => void;
+  visualPatches: PatchMap;
+  onVisualPatchesChange: React.Dispatch<React.SetStateAction<PatchMap>>;
+  siteConfig: AdminSiteConfig;
+  onSiteConfigChange: (value: AdminSiteConfig) => void;
+  interfaceCopy: AdminInterfaceCopy;
+  onInterfaceCopyChange: (value: AdminInterfaceCopy) => void;
+  mediaAssets: AdminMediaAsset[];
+  onMediaAssetsChange: (value: AdminMediaAsset[]) => void;
+  onLoadVersions?: () => Promise<RecoveryCmsVersion[]>;
+  onRestoreVersion?: (versionId: string) => Promise<boolean>;
   cmsStatus?: "loading" | "saving" | "saved" | "published" | "error";
   cmsStatusMessage?: string;
   onPublish?: () => Promise<boolean>;
   onManageAppointments?: () => void;
 }) {
-  const [tab, setTab] = useState<"overview" | "visual" | "content" | "backup">("overview");
+  const [tab, setTab] = useState<"overview" | "settings" | "interface" | "media" | "visual" | "content" | "history" | "backup">("overview");
   const [mode, setMode] = useState<"browse" | "select" | "drag">("browse");
-  const [patches, setPatches] = useState<PatchMap>(readPatches);
+  const patches = visualPatches;
+  const setPatches = onVisualPatchesChange;
   const [selected, setSelected] = useState<Selection | null>(null);
   const selectedElement = useRef<HTMLElement | null>(null);
   const [draftText, setDraftText] = useState("");
@@ -255,25 +276,19 @@ export function AdminDashboard({
   const [collection, setCollection] = useState<CollectionKey>("programs");
   const [jsonDraft, setJsonDraft] = useState("");
   const [jsonError, setJsonError] = useState("");
-  const [storageWarning, setStorageWarning] = useState(false);
+  
   const [message, setMessage] = useState("");
   const [showPatchList, setShowPatchList] = useState(false);
+  const [versions, setVersions] = useState<RecoveryCmsVersion[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState("");
   const importRef = useRef<HTMLInputElement>(null);
   const dragRef = useRef<{ element: HTMLElement; key: string; startX: number; startY: number; baseX: number; baseY: number; pointerId: number; original: NonNullable<VisualPatch["original"]> } | null>(null);
 
   const isArabic = language === "ar";
   const collectionLabel = useMemo(() => COLLECTIONS.find((item) => item.key === collection)?.label || "", [collection]);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(PATCH_STORAGE_KEY, JSON.stringify(patches));
-      setStorageWarning(false);
-    } catch {
-      setStorageWarning(true);
-    }
-  }, [patches]);
-
-  useEffect(() => {
+useEffect(() => {
     const root = document.getElementById("root");
     if (!root) return;
     Object.entries(patches).forEach(([key, patch]) => {
@@ -452,7 +467,7 @@ export function AdminDashboard({
     selectedElement.current.style.translate = draftX + "px " + draftY + "px";
     selectedElement.current.style.order = String(draftOrder);
     setPatches((prev) => ({ ...prev, [selected.key]: cleaned }));
-    setMessage(isArabic ? "تم حفظ تعديل العنصر محلياً." : "Element changes saved locally.");
+    setMessage(isArabic ? "تم تطبيق التعديل وسيُحفظ ضمن مسودة المنصة." : "Element changes applied to the CMS draft.");
   };
 
   const resetSelected = () => {
@@ -462,9 +477,9 @@ export function AdminDashboard({
     const original = patches[selected.key]?.original;
     if (original && selectedElement.current) {
       restoreElement(selectedElement.current, original);
-      localStorage.setItem(PATCH_STORAGE_KEY, JSON.stringify(next));
+      
     } else {
-      localStorage.setItem(PATCH_STORAGE_KEY, JSON.stringify(next));
+      
       setPatches(next);
       window.location.reload();
       return;
@@ -515,22 +530,49 @@ export function AdminDashboard({
   const exportBackup = () => {
     downloadJson("recovery-dz-admin-backup.json", {
       format: "recovery-dz-admin-backup",
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       content,
       visualPatches: patches,
+      siteConfig,
+      interfaceCopy,
+      mediaAssets,
     });
   };
 
   const importBackup = async (file: File) => {
     try {
       const parsed = JSON.parse(await file.text());
-      if (parsed?.format !== "recovery-dz-admin-backup" || parsed?.version !== 1) {
+      if (parsed?.format !== "recovery-dz-admin-backup" || ![1, 2].includes(parsed?.version)) {
         throw new Error("ملف النسخة الاحتياطية غير متوافق.");
       }
       if (!isValidAdminContent(parsed.content)) throw new Error("بيانات المحتوى غير مكتملة أو غير متوافقة مع Recovery DZ.");
       if (!isSafePatchMap(parsed.visualPatches)) {
         throw new Error("بيانات تنسيق العناصر غير صالحة.");
+      }
+      const summary = isArabic
+        ? "سيتم استبدال بيانات المنصة الحالية. البرامج: " + parsed.content.programs.length
+          + "، المراكز: " + parsed.content.centers.length
+          + "، الخدمات: " + parsed.content.services.length
+          + "، الأخبار: " + parsed.content.news.length
+          + "، الأسئلة: " + parsed.content.faqs.length
+          + ". هل تريد متابعة الاستيراد؟"
+        : "The backup will replace current platform content. Programs: " + parsed.content.programs.length
+          + ", centers: " + parsed.content.centers.length
+          + ", services: " + parsed.content.services.length
+          + ", news: " + parsed.content.news.length
+          + ", FAQs: " + parsed.content.faqs.length + ". Continue?";
+      if (!window.confirm(summary)) return;
+      if (parsed.version === 2) {
+        const studio = await import("./AdminControlStudio");
+        if (!studio.isValidAdminSiteConfig(parsed.siteConfig)
+          || !studio.isValidAdminInterfaceCopy(parsed.interfaceCopy)
+          || !studio.isValidAdminMediaAssets(parsed.mediaAssets)) {
+          throw new Error("إعدادات الهوية أو نصوص الواجهة أو مكتبة الوسائط غير صالحة.");
+        }
+        onSiteConfigChange(parsed.siteConfig);
+        onInterfaceCopyChange(parsed.interfaceCopy);
+        onMediaAssetsChange(parsed.mediaAssets);
       }
       onContentChange(parsed.content);
       setPatches(parsed.visualPatches as PatchMap);
@@ -561,7 +603,7 @@ export function AdminDashboard({
       if (patch.original) restoreElement(element, patch.original);
       else needsReload = true;
     });
-    localStorage.setItem(PATCH_STORAGE_KEY, "{}");
+    
     setPatches({});
     setSelected(null);
     selectedElement.current = null;
@@ -570,9 +612,13 @@ export function AdminDashboard({
   };
 
   const restoreContent = () => {
-    if (!window.confirm(isArabic ? "استعادة مجموعات المحتوى إلى بيانات Recovery DZ الأصلية؟" : "Restore Recovery DZ content collections to repository defaults?")) return;
+    if (!window.confirm(isArabic ? "استعادة جميع محتويات وإعدادات Recovery DZ إلى القيم الأصلية؟" : "Restore all Recovery DZ content and site settings to repository defaults?")) return;
     onContentChange(defaults);
-    setMessage(isArabic ? "تمت استعادة مجموعات المحتوى الافتراضية." : "Content collections restored.");
+    onSiteConfigChange(structuredClone(DEFAULT_ADMIN_SITE_CONFIG));
+    onInterfaceCopyChange(structuredClone(UI_COPY));
+    onMediaAssetsChange([]);
+    setPatches({});
+    setMessage(isArabic ? "تمت استعادة محتويات وإعدادات Recovery DZ الأصلية." : "Recovery DZ content and site settings restored to repository defaults.");
   };
 
   const changeTab = (next: typeof tab) => {
@@ -584,7 +630,11 @@ export function AdminDashboard({
 
   const tabs = [
     { id: "overview" as const, label: isArabic ? "الرئيسية" : "Overview", icon: <Settings2 className="h-4 w-4" /> },
+    { id: "settings" as const, label: isArabic ? "الإعدادات والتصميم" : "Settings & design", icon: <Settings2 className="h-4 w-4" /> },
+    { id: "interface" as const, label: isArabic ? "نصوص الواجهة" : "Interface text", icon: <Type className="h-4 w-4" /> },
+    { id: "media" as const, label: isArabic ? "مكتبة الوسائط" : "Media library", icon: <ImageIconFallback /> },
     { id: "visual" as const, label: isArabic ? "التعديل البصري" : "Visual editor", icon: <Eye className="h-4 w-4" /> },
+    { id: "history" as const, label: isArabic ? "سجل الإصدارات" : "Version history", icon: <RotateCcw className="h-4 w-4" /> },
     { id: "content" as const, label: isArabic ? "إدارة المحتوى" : "Content", icon: <Type className="h-4 w-4" /> },
     { id: "backup" as const, label: isArabic ? "النسخ الاحتياطي" : "Backup", icon: <FileJson className="h-4 w-4" /> },
   ];
@@ -675,6 +725,10 @@ export function AdminDashboard({
                 </>
               )}
 
+              {tab === "settings" && <AdminControlStudio view="settings" language={language} siteConfig={siteConfig} onSiteConfigChange={onSiteConfigChange} interfaceCopy={interfaceCopy} onInterfaceCopyChange={onInterfaceCopyChange} mediaAssets={mediaAssets} onMediaAssetsChange={onMediaAssetsChange} />}
+              {tab === "interface" && <AdminControlStudio view="interface" language={language} siteConfig={siteConfig} onSiteConfigChange={onSiteConfigChange} interfaceCopy={interfaceCopy} onInterfaceCopyChange={onInterfaceCopyChange} mediaAssets={mediaAssets} onMediaAssetsChange={onMediaAssetsChange} />}
+              {tab === "media" && <AdminControlStudio view="media" language={language} siteConfig={siteConfig} onSiteConfigChange={onSiteConfigChange} interfaceCopy={interfaceCopy} onInterfaceCopyChange={onInterfaceCopyChange} mediaAssets={mediaAssets} onMediaAssetsChange={onMediaAssetsChange} />}
+
               {tab === "visual" && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="rounded-2xl bg-white border border-[#dbe8e9] p-5 space-y-3">
@@ -721,12 +775,55 @@ export function AdminDashboard({
                 </div>
               )}
 
+              {tab === "history" && (
+                <div className="rounded-2xl border border-[#dbe8e9] bg-white p-4 sm:p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="font-extrabold text-[#0c2b3c]">{isArabic ? "الإصدارات المنشورة" : "Published versions"}</h3>
+                      <p className="text-xs text-[#607782]">{isArabic ? "كل عملية نشر تحفظ لقطة غير قابلة للتعديل. الاستعادة تعيدها إلى المسودة فقط ولا تنشرها تلقائياً." : "Each publish stores an immutable snapshot. Restore places it in the draft; it does not publish automatically."}</p>
+                    </div>
+                    <button type="button" disabled={!onLoadVersions || historyLoading} onClick={async () => {
+                      setHistoryLoading(true); setHistoryError("");
+                      try { setVersions(await onLoadVersions!()); }
+                      catch (error) { setHistoryError(error instanceof Error ? error.message : "تعذر تحميل سجل الإصدارات."); }
+                      finally { setHistoryLoading(false); }
+                    }} className="rounded-xl bg-[#0d6241] px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50">
+                      {historyLoading ? (isArabic ? "جارٍ التحميل..." : "Loading...") : (isArabic ? "تحديث السجل" : "Refresh history")}
+                    </button>
+                  </div>
+                  {historyError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-xs text-red-700">{historyError}</p>}
+                  {versions.length === 0 && <p className="rounded-xl bg-[#f7fbfc] p-4 text-xs text-[#78909a]">{isArabic ? "لا توجد إصدارات محفوظة بعد، أو لم يتم تحميل السجل." : "No saved versions yet, or the history has not been loaded."}</p>}
+                  <div className="space-y-2">
+                    {versions.map((version) => (
+                      <div key={version.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-[#e0ebec] p-3">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-extrabold text-[#0c2b3c]">{isArabic ? "الإصدار" : "Revision"} #{version.revision}</p>
+                          <p className="text-[11px] text-[#78909a]" dir="ltr">{version.createdAt ? new Date(version.createdAt).toLocaleString(language) : version.id}</p>
+                        </div>
+                        <button type="button" disabled={!onRestoreVersion || historyLoading} onClick={async () => {
+                          if (!window.confirm(isArabic ? "استعادة هذا الإصدار إلى المسودة الحالية؟ لن يتم نشره تلقائياً." : "Restore this version to the current draft? It will not be published automatically.")) return;
+                          setHistoryLoading(true); setHistoryError("");
+                          try {
+                            const ok = await onRestoreVersion!(version.id);
+                            if (!ok) throw new Error("تعذرت استعادة الإصدار.");
+                            setMessage(isArabic ? "تمت استعادة الإصدار إلى المسودة. راجع المعاينة ثم انشر عند الجاهزية." : "Version restored to draft. Review it before publishing.");
+                            setVersions(await onLoadVersions!());
+                          } catch (error) { setHistoryError(error instanceof Error ? error.message : "تعذرت استعادة الإصدار."); }
+                          finally { setHistoryLoading(false); }
+                        }} className="rounded-xl bg-[#e6f4ec] px-3 py-2 text-xs font-bold text-[#0d6241] disabled:opacity-50">
+                          {isArabic ? "استعادة كمسودة" : "Restore as draft"}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
               {tab === "backup" && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="rounded-2xl bg-white border border-[#dbe8e9] p-5 space-y-3">
                     <Download className="w-8 h-8 text-[#0d6241]" />
                     <h3 className="font-extrabold text-[#0c2b3c]">{isArabic ? "تصدير نسخة الإدارة" : "Export admin backup"}</h3>
-                    <p className="text-sm text-[#607782]">{isArabic ? "تتضمن مجموعات المحتوى الخمس وتعديلات النصوص والصور والألوان والمواقع فقط." : "Includes the four content collections and saved visual overrides only."}</p>
+                    <p className="text-sm text-[#607782]">{isArabic ? "تتضمن المحتوى والإعدادات ونصوص اللغات ومكتبة الوسائط والتعديلات البصرية." : "Includes all five content collections, site settings, interface translations, media assets, and visual edits."}</p>
                     <button type="button" onClick={exportBackup} className="w-full rounded-xl bg-[#0d6241] text-white py-3 font-bold">{isArabic ? "تحميل ملف JSON" : "Download JSON backup"}</button>
                   </div>
                   <div className="rounded-2xl bg-white border border-[#dbe8e9] p-5 space-y-3">
@@ -738,13 +835,13 @@ export function AdminDashboard({
                   </div>
                   <div className="md:col-span-2 rounded-2xl bg-white border border-[#dbe8e9] p-5 space-y-3">
                     <h3 className="font-extrabold text-[#0c2b3c]">{isArabic ? "استعادة بيانات Recovery DZ الأصلية" : "Restore Recovery DZ defaults"}</h3>
-                    <p className="text-sm text-[#607782]">{isArabic ? "يعيد مجموعات البرامج والمراكز والخدمات والأخبار والأسئلة الشائعة إلى القيم الموجودة في ملفات المستودع. لا يمس تقدم المستخدم أو تفضيلاته أو المفكرة." : "Restores the five collections to repository defaults. User progress, preferences, and mood journal remain untouched."}</p>
-                    <button type="button" onClick={restoreContent} className="rounded-xl border border-red-200 text-red-700 px-4 py-2.5 text-sm font-bold">{isArabic ? "استعادة مجموعات المحتوى فقط" : "Restore content collections only"}</button>
+                    <p className="text-sm text-[#607782]">{isArabic ? "يعيد محتوى المنصة وهوية الموقع ونصوص الواجهة والوسائط والتعديلات البصرية إلى القيم الأصلية. لا يمس حسابات المستخدمين أو تقدمهم أو تفضيلاتهم أو مفكراتهم." : "Restores Recovery DZ content, branding, interface text, media, and visual edits to repository defaults. User accounts and private progress remain untouched."}</p>
+                    <button type="button" onClick={restoreContent} className="rounded-xl border border-red-200 text-red-700 px-4 py-2.5 text-sm font-bold">{isArabic ? "استعادة جميع إعدادات ومحتوى المنصة" : "Restore all platform content and settings"}</button>
                   </div>
                 </div>
               )}
               {message && <p role="status" className="text-sm font-semibold text-[#0d6241]">{message}</p>}
-              {storageWarning && <p role="alert" className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-sm text-amber-900">{isArabic ? "تعذر حفظ بعض تعديلات المظهر بسبب سعة التخزين. صدّر نسخة الإدارة واحذف الصور الكبيرة أو استخدم روابط صور." : "Storage quota exceeded. Export a backup and use smaller or externally hosted images."}</p>}
+              
             </div>
             <footer className="px-4 sm:px-6 py-3 bg-white border-t border-[#dbe8e9] flex items-center justify-between gap-3">
               <span className="text-[11px] text-[#718792]">Recovery DZ · {isArabic ? "إعدادات المنصة الأصلية محفوظة" : "Repository defaults preserved"}</span>

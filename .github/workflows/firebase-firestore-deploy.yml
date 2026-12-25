@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches:
+      - ROFIA
       - main
     paths:
       - firestore.rules
