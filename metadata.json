@@ -1,6 +1,6 @@
 {
-  "name": "Recovery DZ",
-  "description": "Digital psychological and social recovery support platform for youth and families in Algeria.",
+  "name": "",
+  "description": "",
   "requestFramePermissions": [],
-  "majorCapabilities": []
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

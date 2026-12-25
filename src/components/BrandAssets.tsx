@@ -199,9 +199,7 @@ export function AlgeriaMapSvg({
             className="cursor-pointer transition-transform duration-150 hover:scale-110"
             onClick={() => onSelectCenter(center)}
           >
-            {isSelected && (
-              <circle r="13" fill="#17904B" opacity="0.22" />
-            )}
+            {isSelected && <circle r="13" fill="#17904B" opacity="0.22" />}
             <path
               d="M0 -13 C-5.5 -13 -9.5 -8.8 -9.5 -3.6 C-9.5 3 0 11 0 11 C0 11 9.5 3 9.5 -3.6 C9.5 -8.8 5.5 -13 0 -13 Z"
               fill={isSelected ? "#0A4F33" : "#126E45"}

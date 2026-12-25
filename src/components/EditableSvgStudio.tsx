@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import DOMPurify from "dompurify";
 import {
   ArrowDown,
   ArrowUp,
@@ -26,6 +25,8 @@ interface ParsedLayer {
   innerMarkup: string;
 }
 
+const SVG_NS = "http://www.w3.org/2000/svg";
+
 const PALETTE_SWATCHES = [
   "#095234",
   "#0D6241",
@@ -40,11 +41,159 @@ const PALETTE_SWATCHES = [
   "#FFFFFF",
 ];
 
-function sanitizeSvgMarkup(raw: string): string {
-  return DOMPurify.sanitize(raw, {
-    USE_PROFILES: { svg: true },
-    ADD_ATTR: ["data-layer-name"],
-  });
+const ALLOWED_SVG_TAGS = new Set([
+  "svg",
+  "g",
+  "path",
+  "rect",
+  "circle",
+  "ellipse",
+  "line",
+  "polyline",
+  "polygon",
+  "text",
+  "tspan",
+  "defs",
+  "lineargradient",
+  "radialgradient",
+  "stop",
+  "clippath",
+]);
+
+const ALLOWED_SVG_ATTRS = new Set([
+  "xmlns",
+  "id",
+  "data-layer-name",
+  "viewbox",
+  "width",
+  "height",
+  "x",
+  "y",
+  "x1",
+  "y1",
+  "x2",
+  "y2",
+  "rx",
+  "ry",
+  "cx",
+  "cy",
+  "r",
+  "d",
+  "points",
+  "fill",
+  "fill-opacity",
+  "fill-rule",
+  "stroke",
+  "stroke-width",
+  "stroke-linecap",
+  "stroke-linejoin",
+  "stroke-dasharray",
+  "stroke-opacity",
+  "opacity",
+  "transform",
+  "display",
+  "font-family",
+  "font-size",
+  "font-weight",
+  "text-anchor",
+  "dominant-baseline",
+  "offset",
+  "stop-color",
+  "stop-opacity",
+  "clip-path",
+  "preserveaspectratio",
+]);
+
+const CANONICAL_ATTR_NAMES: Record<string, string> = {
+  viewbox: "viewBox",
+  preserveaspectratio: "preserveAspectRatio",
+};
+
+function isSafeAttrValue(value: string): boolean {
+  const normalized = value.toLowerCase().trim();
+  if (normalized.includes("javascript:") || normalized.includes("data:")) {
+    return false;
+  }
+  if (normalized.includes("url(") && !/^url\(#[a-zA-Z0-9_-]+\)$/.test(normalized)) {
+    return false;
+  }
+  return true;
+}
+
+function cloneSafeNode(node: Node, targetDoc: Document): Node | null {
+  if (node.nodeType === Node.TEXT_NODE) {
+    return targetDoc.createTextNode(node.textContent || "");
+  }
+  if (node.nodeType !== Node.ELEMENT_NODE) {
+    return null;
+  }
+  const el = node as Element;
+  const tagLower = el.tagName.toLowerCase();
+  if (!ALLOWED_SVG_TAGS.has(tagLower)) {
+    return null;
+  }
+
+  const cleanTag =
+    tagLower === "lineargradient"
+      ? "linearGradient"
+      : tagLower === "radialgradient"
+      ? "radialGradient"
+      : tagLower === "clippath"
+      ? "clipPath"
+      : tagLower;
+
+  const cleanEl = targetDoc.createElementNS(SVG_NS, cleanTag);
+
+  for (const attr of Array.from(el.attributes)) {
+    const attrLower = attr.name.toLowerCase();
+    if (attrLower.startsWith("on") || !ALLOWED_SVG_ATTRS.has(attrLower)) {
+      continue;
+    }
+    if (!isSafeAttrValue(attr.value)) {
+      continue;
+    }
+    const attrName = CANONICAL_ATTR_NAMES[attrLower] || attr.name;
+    cleanEl.setAttribute(attrName, attr.value);
+  }
+
+  for (const child of Array.from(el.childNodes)) {
+    const safeChild = cloneSafeNode(child, targetDoc);
+    if (safeChild) {
+      cleanEl.appendChild(safeChild);
+    }
+  }
+
+  return cleanEl;
+}
+
+function createSanitizedSvgElement(raw: string): SVGSVGElement | null {
+  const parser = new DOMParser();
+  const parsed = parser.parseFromString(raw, "image/svg+xml");
+  const root = parsed.querySelector("svg");
+  if (!root || parsed.querySelector("parsererror")) {
+    return null;
+  }
+  const safeDoc = document.implementation.createDocument(SVG_NS, "svg", null);
+  const safeRoot = cloneSafeNode(root, safeDoc);
+  if (!safeRoot || !(safeRoot instanceof Element)) {
+    return null;
+  }
+  safeRoot.setAttribute("xmlns", SVG_NS);
+  return safeRoot as SVGSVGElement;
+}
+
+function serializeSanitizedSvg(raw: string): string {
+  const safeRoot = createSanitizedSvgElement(raw);
+  if (!safeRoot) return "";
+  return new XMLSerializer().serializeToString(safeRoot);
+}
+
+function escapeXmlAttr(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
 }
 
 function parseSvgDocument(rawSvg: string): {
@@ -53,10 +202,7 @@ function parseSvgDocument(rawSvg: string): {
   height: string;
   layers: ParsedLayer[];
 } {
-  const clean = sanitizeSvgMarkup(rawSvg);
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(clean, "image/svg+xml");
-  const svgEl = doc.querySelector("svg");
+  const svgEl = createSanitizedSvgElement(rawSvg);
   if (!svgEl) {
     return { viewBox: "0 0 640 260", width: "640", height: "260", layers: [] };
   }
@@ -69,15 +215,19 @@ function parseSvgDocument(rawSvg: string): {
     (el) => el.tagName.toLowerCase() === "g"
   );
 
+  const serializer = new XMLSerializer();
+
   const layerElements =
     directGroups.length > 0
       ? directGroups
       : [
           (() => {
-            const wrapper = doc.createElementNS("http://www.w3.org/2000/svg", "g");
+            const wrapper = svgEl.ownerDocument.createElementNS(SVG_NS, "g");
             wrapper.setAttribute("id", "layer-main");
             wrapper.setAttribute("data-layer-name", "Layer 1");
-            Array.from(svgEl.childNodes).forEach((n) => wrapper.appendChild(n.cloneNode(true)));
+            Array.from(svgEl.childNodes).forEach((n) =>
+              wrapper.appendChild(n.cloneNode(true))
+            );
             return wrapper;
           })(),
         ];
@@ -101,6 +251,10 @@ function parseSvgDocument(rawSvg: string): {
       content: txt.textContent || "",
     }));
 
+    const innerMarkup = Array.from(group.childNodes)
+      .map((child) => serializer.serializeToString(child))
+      .join("");
+
     return {
       id,
       name,
@@ -109,7 +263,7 @@ function parseSvgDocument(rawSvg: string): {
       strokeColor,
       hasStroke,
       texts,
-      innerMarkup: group.innerHTML,
+      innerMarkup,
     };
   });
 
@@ -125,12 +279,12 @@ function rebuildSvg(
   const groupsXml = layers
     .map((layer) => {
       const displayAttr = layer.visible ? "" : ' display="none"';
-      return `  <g id="${layer.id}" data-layer-name="${layer.name}"${displayAttr}>${layer.innerMarkup}</g>`;
+      return `  <g id="${escapeXmlAttr(layer.id)}" data-layer-name="${escapeXmlAttr(layer.name)}"${displayAttr}>${layer.innerMarkup}</g>`;
     })
     .join("\n");
 
-  const combined = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" width="${width}" height="${height}">\n${groupsXml}\n</svg>`;
-  return sanitizeSvgMarkup(combined);
+  const combined = `<svg xmlns="${SVG_NS}" viewBox="${escapeXmlAttr(viewBox)}" width="${escapeXmlAttr(width)}" height="${escapeXmlAttr(height)}">\n${groupsXml}\n</svg>`;
+  return serializeSanitizedSvg(combined);
 }
 
 function updateLayerInnerColors(
@@ -140,7 +294,7 @@ function updateLayerInnerColors(
 ): string {
   const parser = new DOMParser();
   const doc = parser.parseFromString(
-    `<svg xmlns="http://www.w3.org/2000/svg"><g>${innerMarkup}</g></svg>`,
+    `<svg xmlns="${SVG_NS}"><g>${innerMarkup}</g></svg>`,
     "image/svg+xml"
   );
   const g = doc.querySelector("g");
@@ -156,7 +310,10 @@ function updateLayerInnerColors(
       el.setAttribute("stroke", color);
     }
   });
-  return g.innerHTML;
+  const serializer = new XMLSerializer();
+  return Array.from(g.childNodes)
+    .map((child) => serializer.serializeToString(child))
+    .join("");
 }
 
 function updateLayerInnerText(
@@ -166,7 +323,7 @@ function updateLayerInnerText(
 ): string {
   const parser = new DOMParser();
   const doc = parser.parseFromString(
-    `<svg xmlns="http://www.w3.org/2000/svg"><g>${innerMarkup}</g></svg>`,
+    `<svg xmlns="${SVG_NS}"><g>${innerMarkup}</g></svg>`,
     "image/svg+xml"
   );
   const g = doc.querySelector("g");
@@ -175,7 +332,10 @@ function updateLayerInnerText(
   if (textNodes[textIndex]) {
     textNodes[textIndex].textContent = newValue;
   }
-  return g.innerHTML;
+  const serializer = new XMLSerializer();
+  return Array.from(g.childNodes)
+    .map((child) => serializer.serializeToString(child))
+    .join("");
 }
 
 export function EditableSvgStudio({ language }: { language: Language }) {
@@ -186,6 +346,7 @@ export function EditableSvgStudio({ language }: { language: Language }) {
   const [selectedLayerId, setSelectedLayerId] = useState<string>("");
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const previewContainerRef = useRef<HTMLDivElement>(null);
 
   const loadSvgString = (raw: string) => {
     const parsed = parseSvgDocument(raw);
@@ -207,6 +368,23 @@ export function EditableSvgStudio({ language }: { language: Language }) {
     () => rebuildSvg(viewBox, dimensions.width, dimensions.height, layers),
     [viewBox, dimensions, layers]
   );
+
+  // Mount the allowlist-sanitized SVG element via DOM APIs (no raw innerHTML injection).
+  useEffect(() => {
+    const container = previewContainerRef.current;
+    if (!container) return;
+    if (!sanitizedPreviewSvg) {
+      container.replaceChildren();
+      return;
+    }
+    const safeSvg = createSanitizedSvgElement(sanitizedPreviewSvg);
+    if (!safeSvg) {
+      container.replaceChildren();
+      return;
+    }
+    const imported = document.importNode(safeSvg, true);
+    container.replaceChildren(imported);
+  }, [sanitizedPreviewSvg]);
 
   const selectedLayer = layers.find((l) => l.id === selectedLayerId) || null;
 
@@ -414,8 +592,8 @@ export function EditableSvgStudio({ language }: { language: Language }) {
             }}
           >
             <div
+              ref={previewContainerRef}
               className="w-full max-w-[600px] [&>svg]:w-full [&>svg]:h-auto [&>svg]:drop-shadow-sm"
-              dangerouslySetInnerHTML={{ __html: sanitizedPreviewSvg }}
             />
           </div>
         </div>
