@@ -71,6 +71,12 @@ export interface NewsArticle {
   image?: string;
 }
 
+export interface FAQItem {
+  id: string;
+  q: LocalizedText;
+  a: LocalizedText;
+}
+
 export interface NotificationItem {
   id: string;
   title: LocalizedText;
