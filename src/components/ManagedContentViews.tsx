@@ -113,7 +113,7 @@ export function ManagedSurveysView({ surveys, language }: { surveys: import("../
                   <p className="font-bold text-[#0c2b3c]">{index + 1}. {localized(question.title, language)}</p>
                   <span className="shrink-0 text-[10px] font-semibold text-[#78909a]">{question.required ? (language === "ar" ? "إلزامي" : language === "fr" ? "Obligatoire" : "Required") : (language === "ar" ? "اختياري" : language === "fr" ? "Facultatif" : "Optional")}</span>
                 </div>
-                <p className="mt-2 text-xs text-[#607782]">{questionTypeLabel(question.type)}</p>
+                <p className="mt-2 text-xs text-[#607782]">{questionTypeLabel(question.type)[question.type]}</p>
                 {question.options?.length ? <ul className="mt-2 space-y-1.5">{question.options.map((option, optionIndex) => <li key={optionIndex} className="text-sm text-[#355260]">• {localized(option, language)}</li>)}</ul> : null}
               </li>
             ))}
