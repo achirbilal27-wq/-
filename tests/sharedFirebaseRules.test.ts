@@ -71,3 +71,18 @@ test("API validates verified Firebase bearer tokens and derives user identity", 
   assert.ok(server.includes("const role = await getRole(token, user.uid, user.email)"));
   assert.ok(server.includes("authReq.firebaseUser!.uid"));
 });
+
+test("Recovery bookings require a centre ID in the published CMS directory", () => {
+  const cmsStart = rules.indexOf("function validRecoveryCmsState");
+  const cmsEnd = rules.indexOf("function validRecoveryAppointment");
+  const cmsValidator = rules.slice(cmsStart, cmsEnd);
+  assert.ok(cmsValidator.includes("data.centerIds is list"));
+  assert.ok(cmsValidator.includes("data.centerIds.size() <= 500"));
+
+  const bookingStart = rules.indexOf("match /recoveryAppointments/{appointmentId}");
+  const bookingRules = rules.slice(bookingStart);
+  assert.ok(bookingRules.includes("incoming().centerId in get(/databases/$(database)/documents/recoveryCmsState/published).data.centerIds"));
+  assert.ok(server.includes("centerIds: stringArrayField(content.centers.map((center) => center.id))"));
+  assert.ok(server.includes("centerIds: stringArrayField(parsed.content.centers.map((center) => center.id))"));
+  assert.ok(server.includes("isPublishedCentre(publishedCms.content, input.centerId, input.centerName)"));
+});
